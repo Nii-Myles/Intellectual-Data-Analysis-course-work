@@ -18,6 +18,17 @@ def ratio(numerator: float, denominator: float) -> float:
     return numerator / denominator if denominator else float("nan")
 
 
+def wilson(successes: int, total: int, z: float = 1.959964) -> tuple[float, float]:
+    """95 % Wilson score interval for a share; (NaN, NaN) for an empty group."""
+    if not total:
+        return float("nan"), float("nan")
+    share = successes / total
+    scale = 1 + z * z / total
+    centre = (share + z * z / (2 * total)) / scale
+    half = z * math.sqrt(share * (1 - share) / total + z * z / (4 * total * total)) / scale
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
 def is_missing(value) -> bool:
     return value is None or (isinstance(value, float) and math.isnan(value))
 

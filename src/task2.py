@@ -7,12 +7,13 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from src.common import NOT_SPECIFIED, local_dates, ratio
+from src.common import NOT_SPECIFIED, local_dates, ratio, wilson
 from src.data_loader import locate
 
 MODEL_VERSION = "wlarf-dec-jun-v3"
 DEFAULT_THRESHOLD = 0.18  # incident score; complement of the stored FP threshold 0.82
 MIN_CATEGORY_POSITIVES = 20
+DEFAULT_COST_RATIO = 10  # assumption: one missed incident costs as much as 10 false alarms
 
 COLUMNS = {
     "incident_id": "card_id",
@@ -24,6 +25,7 @@ COLUMNS = {
     "Пиктограмма IRP": "category",
     "Вердикт": "verdict",
     "version": "version",
+    "risk_level": "risk_level",
 }
 
 
@@ -72,10 +74,13 @@ def metrics(frame: pd.DataFrame, threshold: float) -> dict:
     fp = int((~actual & predicted).sum())
     tn = int((~actual & ~predicted).sum())
     total = tp + fn + fp + tn
+    fnr_low, fnr_high = wilson(fn, tp + fn)
     return {
         "tp": tp, "fn": fn, "fp": fp, "tn": tn, "n": total,
         "positives": tp + fn, "prioritized": tp + fp,
         "fnr": ratio(fn, tp + fn),
+        "fnr_low": fnr_low, "fnr_high": fnr_high,
+        "f1": ratio(2 * tp, 2 * tp + fp + fn),
         "recall": ratio(tp, tp + fn),
         "precision": ratio(tp, tp + fp),
         "fpr": ratio(fp, fp + tn),
@@ -119,6 +124,9 @@ def category_errors(frame: pd.DataFrame, threshold: float, by: str = "category")
     table.columns = ["positives", "fn"]
     table["fnr"] = table["fn"] / table["positives"]
     table["enough"] = table["positives"] >= MIN_CATEGORY_POSITIVES
+    bounds = [wilson(int(f), int(p)) for f, p in zip(table["fn"], table["positives"])]
+    table["ci_low"] = [low for low, _ in bounds]
+    table["ci_high"] = [high for _, high in bounds]
     return table.sort_values(["fnr", "positives"], ascending=[False, False])
 
 
@@ -135,6 +143,8 @@ def threshold_curve(frame: pd.DataFrame, current: float = DEFAULT_THRESHOLD) -> 
         "threshold": grid,
         "fnr": missed / len(positive) if len(positive) else np.nan,
         "prioritized_share": prioritized / len(scores) if len(scores) else np.nan,
+        "fn": missed,
+        "fp": prioritized - (len(positive) - missed),
     })
 
 
@@ -145,3 +155,66 @@ def monthly(frame: pd.DataFrame, threshold: float = DEFAULT_THRESHOLD) -> pd.Dat
         for month, group in data.groupby(data["date"].dt.strftime("%Y-%m"))
     }
     return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def cost_curve(frame: pd.DataFrame, cost_ratio: float) -> pd.DataFrame:
+    """Total error cost in units of one false alarm: cost_ratio x FN + FP."""
+    curve = threshold_curve(frame, DEFAULT_THRESHOLD)
+    return curve.assign(cost=cost_ratio * curve["fn"] + curve["fp"])
+
+
+def cheapest(curve: pd.DataFrame) -> pd.Series:
+    """Lowest-cost row; on a tie the lower threshold (fewer misses) wins."""
+    return curve.loc[curve["cost"].idxmin()]
+
+
+def break_even(first: dict, second: dict) -> float:
+    """Cost ratio at which two thresholds cost the same; NaN if there is none."""
+    ratio_k = ratio(first["fp"] - second["fp"], second["fn"] - first["fn"])
+    return ratio_k if ratio_k > 0 else float("nan")
+
+
+def roc_auc(frame: pd.DataFrame) -> float:
+    """Chance that a random incident scores above a random false alarm (ties count half)."""
+    data = labelled(frame)
+    positives = int((data["label"] == 1).sum())
+    negatives = len(data) - positives
+    if not positives or not negatives:
+        return float("nan")
+    ranks = data["score"].rank()
+    above = ranks[data["label"] == 1].sum() - positives * (positives + 1) / 2
+    return float(above / (positives * negatives))
+
+
+def average_precision(frame: pd.DataFrame) -> float:
+    """Area under the precision-recall curve as a step function over distinct scores."""
+    curve = gains(frame)
+    if curve.empty:
+        return float("nan")
+    data = labelled(frame)
+    positives = int((data["label"] == 1).sum())
+    found = curve["found"].to_numpy() * positives
+    reviewed = curve["queue"].to_numpy() * len(data)
+    return float(np.sum(np.diff(curve["found"].to_numpy()) * found[1:] / reviewed[1:]))
+
+
+def calibration(frame: pd.DataFrame, bins: int = 10) -> pd.DataFrame:
+    """Mean score against the actual share of incidents in equal-width score bins."""
+    data = labelled(frame)
+    index = np.minimum((data["score"] * bins).astype(int), bins - 1)
+    table = data.groupby(index).agg(
+        n=("label", "size"), incidents=("label", "sum"), mean_score=("score", "mean"))
+    table["share"] = table["incidents"] / table["n"]
+    table.index = [f"{i / bins:.1f}–{(i + 1) / bins:.1f}" for i in table.index]
+    return table
+
+
+def risk_bands(frame: pd.DataFrame) -> pd.DataFrame:
+    """The model's own risk levels: score range and where the real incidents sit."""
+    data = labelled(frame)
+    if "risk_level" not in data or data.empty:
+        return pd.DataFrame(columns=["n", "incidents", "low", "high", "share_of_incidents"])
+    table = data.groupby("risk_level").agg(
+        n=("label", "size"), incidents=("label", "sum"), low=("score", "min"), high=("score", "max"))
+    table["share_of_incidents"] = table["incidents"] / table["incidents"].sum()
+    return table

@@ -77,6 +77,26 @@ def weekly_load(table: pd.DataFrame) -> go.Figure:
     return _layout(figure, title, barmode="stack", bargap=0.15)
 
 
+def hourly_load(table: pd.DataFrame, sizes: dict) -> go.Figure:
+    title = "Когда поступают карточки? Карточек в час за один день (МСК)"
+    if not table[["weekday_p90", "weekend_p90"]].fillna(0).to_numpy().sum():
+        return empty(title)
+    hours = [f"{h:02d}" for h in table.index]
+    figure = go.Figure()
+    for column, name, color, dash in [
+        ("weekday_median", f"Будни: типичный день (n={sizes['weekday']})", BLUE, "solid"),
+        ("weekday_p90", "Будни: загруженный день (90-й перцентиль)", BLUE, "dot"),
+        ("weekend_median", f"Выходные: типичный день (n={sizes['weekend']})", YELLOW, "solid"),
+    ]:
+        figure.add_scatter(
+            x=hours, y=[None if pd.isna(v) else float(v) for v in table[column]], name=name,
+            mode="lines+markers", line=dict(color=color, width=2, dash=dash), marker=dict(size=6),
+            hovertemplate=name.split(" (")[0] + ": %{y:.1f}<extra></extra>")
+    figure.update_xaxes(title="Час создания карточки, МСК")
+    figure.update_yaxes(title="Карточек в час", rangemode="tozero")
+    return _layout(figure, title, hovermode="x unified")
+
+
 def noisy_rules(table: pd.DataFrame) -> go.Figure:
     title = "Какие правила создают шум? Топ-10 по числу ложных тревог"
     if table.empty:
@@ -222,17 +242,26 @@ def category_misses(table: pd.DataFrame, label: str = "категориям IRP"
     shown = table[table["enough"]]
     if shown.empty:
         return empty(title)
+    labels = [f"{pct(r)}  ({num(f)} из {num(p)})" for r, f, p in
+              zip(shown["fnr"], shown["fn"], shown["positives"])]
     figure = go.Figure(go.Bar(
         y=list(shown.index), x=(shown["fnr"] * 100).tolist(), orientation="h",
         marker=dict(color=RED),
-        text=[f"{pct(r)}  ({num(f)} из {num(p)})" for r, f, p in
-              zip(shown["fnr"], shown["fn"], shown["positives"])],
-        textposition="outside", cliponaxis=False,
-        hovertemplate="%{y}<br>Пропущено: %{text}<extra></extra>",
+        error_x=dict(type="data", symmetric=False, color=INK, thickness=1.5, width=5,
+                     array=((shown["ci_high"] - shown["fnr"]) * 100).tolist(),
+                     arrayminus=((shown["fnr"] - shown["ci_low"]) * 100).tolist()),
+        customdata=[[label, pct(low), pct(high)] for label, low, high in
+                    zip(labels, shown["ci_low"], shown["ci_high"])],
+        hovertemplate="%{y}<br>Пропущено: %{customdata[0]}<br>95 % интервал: "
+        "%{customdata[1]} – %{customdata[2]}<extra></extra>",
     ))
+    # Labels start after the interval whisker so the two never overlap.
+    for name, label, high in zip(shown.index, labels, shown["ci_high"]):
+        figure.add_annotation(y=name, x=float(high) * 100, text=label, showarrow=False,
+                              xanchor="left", xshift=8)
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="Доля пропущенных реальных инцидентов, %", range=[0, 135],
-                        tickvals=[0, 25, 50, 75, 100])
+    figure.update_xaxes(title="Доля пропущенных инцидентов, % (усы: 95 % интервал)",
+                        range=[0, 140], tickvals=[0, 25, 50, 75, 100])
     return _layout(figure, title, showlegend=False)
 
 
@@ -255,6 +284,33 @@ def threshold_tradeoff(curve: pd.DataFrame, current: float, default: float) -> g
     figure.update_xaxes(title="Порог оценки инцидента", range=[0, 1])
     figure.update_yaxes(title="%", range=[0, 103])
     return _layout(figure, title, hovermode="x unified")
+
+
+def error_cost(curve: pd.DataFrame, best: pd.Series, current: float, default: float,
+               cost_ratio: float) -> go.Figure:
+    title = f"Какой порог дешевле, если пропуск = {num(cost_ratio)} ложных тревог?"
+    if curve.empty or curve["fnr"].isna().all():
+        return empty(title)
+    figure = go.Figure()
+    figure.add_scatter(
+        x=curve["threshold"].tolist(), y=curve["cost"].tolist(), mode="lines", showlegend=False,
+        line=dict(color=BLUE, width=2),
+        customdata=[[int(f), int(p)] for f, p in zip(curve["fn"], curve["fp"])],
+        hovertemplate="Порог %{x:.2f}<br>Стоимость: %{y:.0f}<br>Пропущено: %{customdata[0]}"
+        "<br>Ложных в очереди: %{customdata[1]}<extra></extra>")
+    figure.add_scatter(
+        x=[float(best["threshold"])], y=[float(best["cost"])], mode="markers+text",
+        showlegend=False, marker=dict(size=11, color=BLUE, line=dict(color="#ffffff", width=2)),
+        text=[f"дешевле всего: {num(best['threshold'], 2)}"], textposition="bottom right",
+        hovertemplate="%{text}<extra></extra>")
+    figure.add_vline(x=default, line=dict(color=MUTED, dash="dot", width=2),
+                     annotation_text=f"исходный {num(default, 2)}", annotation_position="top left")
+    figure.add_vline(x=current, line=dict(color=INK, width=2),
+                     annotation_text=f"выбранный {num(current, 2)}",
+                     annotation_position="top right")
+    figure.update_xaxes(title="Порог оценки инцидента", range=[0, 1])
+    figure.update_yaxes(title="Стоимость ошибок, в «ложных тревогах»", rangemode="tozero")
+    return _layout(figure, title)
 
 
 # ------------------------------------------------------------------ task 3

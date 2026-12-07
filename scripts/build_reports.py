@@ -42,6 +42,30 @@ def write(name: str, text: str) -> None:
     print("written", name)
 
 
+def calibration_svg(bins: pd.DataFrame) -> str:
+    """Reliability plot written by hand: no image-export dependency is needed."""
+    left, top, size = 70, 20, 360
+    x = lambda v: left + v * size
+    y = lambda v: top + (1 - v) * size
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="460" height="440" '
+             'font-family="Segoe UI, sans-serif" font-size="12" fill="#191919">',
+             '<rect width="460" height="440" fill="#ffffff"/>']
+    for tick in (0, 0.25, 0.5, 0.75, 1):
+        parts.append(f'<path d="M{x(0)} {y(tick)}H{x(1)}M{x(tick)} {y(0)}V{y(1)}" stroke="#e7e7e7"/>')
+        parts.append(f'<text x="{left - 8}" y="{y(tick) + 4}" text-anchor="end">{tick:.0%}</text>')
+        parts.append(f'<text x="{x(tick)}" y="{y(0) + 18}" text-anchor="middle">{tick:.0%}</text>')
+    parts.append(f'<path d="M{x(0)} {y(0)}L{x(1)} {y(1)}" stroke="#666666" stroke-dasharray="6 4"/>')
+    points = [(x(r["mean_score"]), y(r["share"])) for _, r in bins.iterrows()]
+    path = " L".join(f"{a:.1f} {b:.1f}" for a, b in points)
+    parts.append(f'<path d="M{path}" fill="none" stroke="#257de0" stroke-width="2"/>')
+    parts += [f'<circle cx="{a:.1f}" cy="{b:.1f}" r="4" fill="#257de0"/>' for a, b in points]
+    parts.append(f'<text x="{x(0.5)}" y="{y(0) + 40}" text-anchor="middle">Средняя оценка модели</text>')
+    parts.append(f'<text transform="translate(18 {y(0.5)}) rotate(-90)" text-anchor="middle">'
+                 'Фактическая доля инцидентов</text>')
+    parts.append(f'<text x="{x(0.40)}" y="{y(0.08)}" fill="#666666">пунктир — идеальное совпадение</text>')
+    return "".join(parts) + "</svg>\n"
+
+
 # ------------------------------------------------------------------ data quality
 
 def inventory() -> str:
@@ -169,7 +193,9 @@ def task1_numbers() -> dict:
     e = cards[cards["sla_eligible"]]
     weekend = e["weekday"] >= 5
     negative_with_sla = ((cards["interval_status"] == "negative") & (cards["sla_ms"] > 0)).sum()
+    by_hour, day_counts = task1.hourly(cards, cards["date"])
     return {
+        "by_hour": by_hour, "day_counts": day_counts,
         "k": k, "weeks": weeks, "full": full, "months": months, "rules": rules, "stats": stats,
         "sla": sla, "breaches": breaches, "eligible": eligible, "cells": cells,
         "peak": weeks["total"].idxmax(),
@@ -190,8 +216,18 @@ def task1_report(n: dict) -> None:
 # Задание 1. Карточки SOC
 
 {NOTE}
-**Цель.** Показать руководителю SOC, как меняется нагрузка, какие правила шумят, быстрее ли реагируют на
-критичные карточки и когда нарушается SLA взятия в работу.
+**Цель.** Показать руководителю SOC, как меняется нагрузка, в какие часы приходят карточки, какие правила
+шумят, быстрее ли реагируют на критичные карточки и когда нарушается SLA взятия в работу.
+
+![Страница «Карточки SOC»](screenshots/task1_soc_cards.png)
+
+## Методика
+
+- Расчёты — в `src/task1.py` (pandas), графики — Plotly, интерфейс — Taipy; отчёт и дашборд вызывают одни
+  и те же функции.
+- Вердикты сведены в четыре группы; исходные значения не меняются (см. [качество данных](data_quality.md)).
+- Типичное значение — медиана, разброс — перцентили: распределения времени сильно скошены.
+- Доли всегда сопровождаются числителем и знаменателем; ячейки с n < 20 помечаются.
 
 **Данные.** `iavd_incidents_raw_target.parquet`, все {num(k['total'])} карточек, время МСК. Вердикты:
 реальных инцидентов {num(k['real'])}, ложных тревог {num(k['false_alarm'])}, другое {num(k['other'])}, без вердикта {num(k['unknown'])}.
@@ -216,7 +252,24 @@ def task1_report(n: dict) -> None:
 **Что делать.** Сравнивать доли инцидентов только с сентября 2024; планировать смены с запасом на всплески,
 в несколько раз превышающие типичную неделю.
 
-## 2. Какие правила создают больше всего шума?
+## 2. Когда поступают карточки?
+
+**График:** линии по часам суток (МСК) — типичный (медиана) будний и выходной день и загруженный будний
+(90-й перцентиль). Дней: {n['day_counts']['weekday']} будних и {n['day_counts']['weekend']} выходных, когда поступала хотя бы одна карточка.
+
+{table([[f"{h:02d}:00", num(r['weekday_median'], 1), num(r['weekday_p90'], 1), num(r['weekend_median'], 1)]
+        for h, r in n['by_hour'].iterrows() if h in (3, 7, 8, 10, 13, 15, 18, 22)],
+       ["Час (МСК)", "Будни, типичный", "Будни, загруженный", "Выходные, типичный"])}
+
+**Ответ.** Пик буднего дня — {int(n['by_hour']['weekday_median'].idxmax()):02d}:00, {num(n['by_hour']['weekday_median'].max())} карточек в час против
+{num(n['by_hour']['weekday_median'].min())} в самый тихий час. В выходные суточного пика почти нет.
+
+**Ограничение.** Праздники не отделены от будней; объём карточек не равен трудоёмкости; уровень потока сильно
+менялся по месяцам, и медиана описывает весь период.
+
+**Что делать.** Сверить расписание смен с утренним подъёмом и держать запас на загруженные дни.
+
+## 3. Какие правила создают больше всего шума?
 
 **График:** горизонтальные полосы, 10 правил по **числу ложных тревог**; названия читаются, ложные тревоги
 идут от нуля.
@@ -232,7 +285,7 @@ def task1_report(n: dict) -> None:
 **Что делать.** Начать настройку с `Nad_Attack_Active_Directory` (ложных {pct(rules.loc['Nad_Attack_Active_Directory', 'false_alarm_share']) if 'Nad_Attack_Active_Directory' in rules.index else '—'}):
 добавить исключения для проверенной легитимной активности и после этого сверить число найденных инцидентов.
 
-## 3. Быстрее ли берут в работу критические карточки?
+## 4. Быстрее ли берут в работу критические карточки?
 
 **График:** диаграммы размаха (медиана, 25–75 %, 10–90 %) на логарифмической шкале — значения различаются в
 сотни раз, и среднее определялось бы выбросами. Это время **до взятия в работу**, а не до решения.
@@ -251,7 +304,7 @@ def task1_report(n: dict) -> None:
 
 **Что делать.** Проверить маршрутизацию и оповещение для критических карточек и выполнимость норматива.
 
-## 4. Когда чаще нарушается SLA взятия в работу?
+## 5. Когда чаще нарушается SLA взятия в работу?
 
 **График:** тепловая карта «день недели × 3 часа» с **долей** нарушений; пустые ячейки не закрашиваются,
 ячейки с n < 20 помечаются.
@@ -284,6 +337,10 @@ def task2_numbers() -> dict:
         "categories": task2.category_errors(scores, task2.DEFAULT_THRESHOLD),
         "thresholds": {t: task2.metrics(scores, t) for t in (0.02, 0.05, 0.10, 0.18, 0.30)},
         "monthly": task2.monthly(scores),
+        "auc": task2.roc_auc(scores), "ap": task2.average_precision(scores),
+        "costs": {k: task2.cheapest(task2.cost_curve(scores, k)) for k in (1, 5, 10, 20)},
+        "bands": task2.risk_bands(scores), "calibration": task2.calibration(scores),
+        "mean_score": task2.labelled(scores)["score"].mean(),
     }
 
 
@@ -292,6 +349,11 @@ def task2_report(n: dict) -> None:
     thresholds = [[num(t, 2), num(v["fn"]), pct(v["fnr"]), num(v["prioritized"]), pct(v["prioritized_share"]), pct(v["precision"])]
                   for t, v in n["thresholds"].items()]
     low, mid = n["thresholds"][0.05], n["thresholds"][0.10]
+    bands, bins = n["bands"], n["calibration"]
+    even = task2.break_even(m, task2.metrics(scores, float(n["costs"][10]["threshold"])))
+    worst_bin = (bins["mean_score"] - bins["share"]).idxmax()
+    (REPORTS / "figures").mkdir(exist_ok=True)
+    write("figures/calibration.svg", calibration_svg(bins))
     write("task2.md", f"""
 # Задание 2. Можно ли доверять модели?
 
@@ -307,10 +369,30 @@ def task2_report(n: dict) -> None:
 инцидент / False Positive — {num(m['n'])} (инцидентов {num(m['positives'])}). Остальные {num(len(scores) - m['n'])} (нет разметки,
 спам, дубликаты) в качество не входят. Сохранённые решения модели совпадают с порогом 0,18 во всех строках.
 
+![Страница «Инференс модели»](screenshots/task2_model.png)
+
+## Методика
+
+- Расчёты — в `src/task2.py`; пороги и фильтры дашборда используют те же функции.
+- Решение модели: «инцидент», если оценка ≥ порога. Истина — вердикт аналитика.
+- 95 % интервалы долей — по Уилсону; они предполагают независимость карточек, поэтому настоящая
+  неопределённость может быть больше.
+- Все подборы порога ретроспективные: на тех же данных, на которых считается результат.
+
 ## Главный вывод
 
 **Модель пропускает {num(m['fn'])} из {num(m['positives'])} реальных инцидентов ({pct(m['fnr'])}) — примерно каждый пятый.**
 Использовать её для сортировки очереди полезно; закрывать по ней алерты без проверки нельзя.
+95 % интервал доли пропусков: {pct(m['fnr_low'])} – {pct(m['fnr_high'])}.
+
+{table([["Recall (найдено инцидентов)", pct(m['recall'])], ["Precision (реальных среди выделенных)", pct(m['precision'])],
+        ["F1 (баланс precision и recall)", pct(m['f1'])], ["ROC AUC", num(n['auc'], 3)],
+        ["Average precision (площадь под кривой precision–recall)", num(n['ap'], 3)]],
+       ["Метрика (порог 0,18)", "Значение"])}
+
+*ROC AUC* — вероятность, что случайный инцидент получит оценку выше случайной ложной тревоги (0,5 — наугад,
+1 — идеально). *Average precision* сравнивают с долей инцидентов ({num(m['positives'] / m['n'], 3)}) — это уровень случайного
+порядка. Обе метрики не зависят от порога.
 
 ## 1. Насколько модель согласуется с аналитиками?
 
@@ -338,8 +420,9 @@ def task2_report(n: dict) -> None:
 
 **График:** отсортированные полосы FNR по категориям IRP с числом инцидентов.
 
-{table([[c, num(r['positives']), num(r['fn']), pct(r['fnr']), "да" if r['enough'] else "мало данных"]
-        for c, r in cats.iterrows()], ["Категория", "Инцидентов", "Пропущено", "FNR", "n ≥ 20"])}
+{table([[c, num(r['positives']), num(r['fn']), pct(r['fnr']), f"{pct(r['ci_low'])} – {pct(r['ci_high'])}",
+         "да" if r['enough'] else "мало данных"]
+        for c, r in cats.iterrows()], ["Категория", "Инцидентов", "Пропущено", "FNR", "95 % интервал", "n ≥ 20"])}
 
 **Ошибки систематические**, а не случайные: «Управление УЗ» и «Подозрительная активность» пропускаются
 намного чаще остальных.
@@ -357,6 +440,42 @@ def task2_report(n: dict) -> None:
 допустимым пропуск около 10 % инцидентов (это **предположение** о допустимом риске), кандидат — 0,05; его нужно
 проверить на более позднем периоде до применения.
 
+**Уровни риска самой модели** не совпадают с порогом:
+
+{table([[int(level), f"{num(r['low'], 2)} – {num(r['high'], 2)}", num(r['n']), num(r['incidents']), pct(r['share_of_incidents'])]
+        for level, r in bands.iterrows()], ["Уровень", "Оценка", "Карточек", "Инцидентов", "Доля всех инцидентов"])}
+
+Нижний уровень доходит до {num(bands.iloc[0]['high'], 2)}, то есть порог 0,18 лежит внутри него, и в нём
+{pct(bands.iloc[0]['share_of_incidents'])} всех реальных инцидентов. Подпись «низкий риск» нельзя читать как «инцидентов нет».
+
+## 5. Какой порог дешевле, если пропуск дороже ложной тревоги?
+
+**График:** кривая стоимости ошибок `k × FN + FP` по порогам; `k` — сколько ложных тревог стоит один пропуск.
+
+{table([[k, num(b['threshold'], 2), num(b['cost']), num(b['fn']), num(b['fp']), num(k * m['fn'] + m['fp'])]
+        for k, b in n['costs'].items()],
+       ["k", "Самый дешёвый порог", "Стоимость", "Пропущено", "Ложных в очереди", "Стоимость при 0,18"])}
+
+**Ответ.** Зависит от k. При k = 5 и 10 дешевле порог {num(n['costs'][10]['threshold'], 2)}, но он пропускает больше инцидентов;
+начиная примерно с k = {num(even, 1)} исходный 0,18 не дороже него. При k = 1 «самый дешёвый» порог пропускает
+{pct(n['costs'][1]['fn'] / m['positives'])} инцидентов — для SOC такое соотношение не подходит.
+
+**Ограничение.** k задаётся предположением, а не данными. Модель стоимости не учитывает разную тяжесть
+инцидентов и то, что невыделенные карточки всё равно проверяют (тогда пропуск — это задержка).
+
+**Что делать.** Согласовать k с руководителем SOC и только потом менять порог, проверив его на новом периоде.
+
+## Калибровка: можно ли читать оценку как вероятность?
+
+![Калибровка оценки модели](figures/calibration.svg)
+
+{table([[b, num(r['n']), pct(r['mean_score']), pct(r['share'])] for b, r in bins.iterrows()],
+       ["Диапазон оценки", "Карточек", "Средняя оценка", "Доля инцидентов"])}
+
+**Нет.** В среднем модель даёт {pct(n['mean_score'])} при фактической доле инцидентов {pct(m['positives'] / m['n'])}. Сильнее всего
+завышение в диапазоне {worst_bin}: оценка {pct(bins.loc[worst_bin, 'mean_score'])}, инцидентов {pct(bins.loc[worst_bin, 'share'])}. Оценку
+можно использовать для порядка разбора, но не называть вероятностью.
+
 ## Стабильность по месяцам (порог 0,18)
 
 {table([[month, num(r['n']), num(r['positives']), pct(r['fnr']), pct(r['precision'])] for month, r in n['monthly'].iterrows()],
@@ -368,7 +487,7 @@ def task2_report(n: dict) -> None:
 
 - Истиной считается вердикт аналитика; ошибки разметки не проверялись.
 - Карточки без вердикта не оценены — для них качество неизвестно.
-- Калибровка оценки не проверялась.
+- Оценка не откалибрована (раздел «Калибровка»).
 - Невыделенная часть очереди не является «сэкономленной работой».
 
 ## Что делать
@@ -392,7 +511,12 @@ def task3_numbers() -> dict:
         row = team[team["EntityId"] == card_id].iloc[0]
         evidence = task3.evidence(card_id, row, features)
         reviews[outcome] = (card_id, row, evidence, cases.review(card_id, evidence))
+    others = {}
+    for card_id in task3.OTHER_IDS:
+        row = team[team["EntityId"] == card_id].iloc[0]
+        others[card_id] = (row, cases.review(card_id, task3.evidence(card_id, row, features)))
     return {
+        "others": others,
         "data": data, "features": features, "team": team, "audit": task3.audit(data),
         "importance": task3.importance(team, features), "everyone": task3.importance(data, features),
         "reviews": reviews, "empty_practice": (values.loc[data["EntityId"], column] == 0).mean(),
@@ -430,6 +554,17 @@ def task3_report(n: dict) -> None:
 - **Что проверить в SOC.** {review['check']}
 """)
 
+    others = "".join(f"""
+### {row['outcome']} · карточка {card_id} — {review['judgement'].lower()}
+
+Оценка {num(row['proba'], 6)} при пороге 0,0193.
+
+- **Что видит модель.** {review['why']}
+- **Что установил аналитик.** {review['analyst']}
+- **Ограничения и альтернативное объяснение.** {review['doubt']}
+- **Что проверить в SOC.** {review['check']}
+""" for card_id, (row, review) in n["others"].items())
+
     tp_fn_gap = (means.loc["TP"] - means.loc["FN"]).abs().idxmax()
     write("task3.md", f"""
 # Задание 3. SHAP — объяснения для команды 9
@@ -445,6 +580,16 @@ def task3_report(n: dict) -> None:
 о точности модели.
 
 {cards}
+
+![Страница «SHAP · команда 9»](screenshots/task3_shap.png)
+
+## Методика
+
+- Вклады TreeSHAP взяты из `shap_cards.csv`; модель не запускалась и SHAP не пересчитывался.
+- Важность — среднее |SHAP|; сравнение групп — средний вклад со знаком.
+- Проверка объяснения: для каждого из 8 крупнейших вкладов ищутся карточки окна обучения с тем же или близким
+  значением и сравнивается доля инцидентов среди них со средней. Меньше 20 похожих — «не проверяется».
+- Тексты разборов написаны вручную; автотест сообщает, если стоящие за ними числа изменятся.
 
 ## Проверка восстановления
 
@@ -484,6 +629,10 @@ def task3_report(n: dict) -> None:
 таким способом нельзя. Комментарии аналитика написаны после разбора и **не являются** входами модели.
 Узлы, учётные записи и адреса замаскированы.
 {"".join(sections)}
+## Остальные пять карточек
+
+Краткий разбор; таблицы значений доступны на странице дашборда.
+{others}
 ## Замечание о разметке
 
 {cases.LABEL_WARNING}
@@ -530,6 +679,8 @@ def presentation(a: dict, b: dict, c: dict) -> None:
 ## 0:30–1:30. Карточки SOC
 
 - KPI: «{pct(k['false_alarm_share'])} карточек — ложные тревоги, реальных инцидентов {pct(k['real_share'])}».
+- Суточный профиль: «в будни пик в {int(a['by_hour']['weekday_median'].idxmax()):02d}:00 — {num(a['by_hour']['weekday_median'].max())} карточек в час против
+  {num(a['by_hour']['weekday_median'].min())} ночью».
 - График правил: «10 правил дают {pct(a['top_share'])} ложных тревог; это очередь на настройку, не на отключение».
 - Диаграмма размаха — **главная находка**: «критические берут в работу медленнее всех: медиана
   {num(stats.loc['Критическая', 'median'], 1)} мин против {num(stats.loc['Высокая', 'median'], 1)} у высоких, SLA нарушен в {pct(sla.loc['Критическая', 'share'])}».
@@ -542,6 +693,8 @@ def presentation(a: dict, b: dict, c: dict) -> None:
 - Кривая охвата: «зато первые 25 % очереди содержат {pct(b['gain'][0.25])} инцидентов».
 - Категории: «в „{worst_name}“ пропущено {num(worst['fn'])} из {num(worst['positives'])}».
 - Действие: сдвинуть ползунок на 0,05: «пропусков {num(low['fn'])} вместо {num(m['fn'])}, но в очереди {pct(low['prioritized_share'])} вместо {pct(m['prioritized_share'])}». Нажать «Сбросить».
+- Стоимость ошибок: «если пропуск стоит 10 ложных тревог, дешевле порог {num(b['costs'][10]['threshold'], 2)}; соотношение
+  должен задать SOC».
 - «Вывод: помощник для сортировки — да, автоматическое закрытие — нет».
 
 ## 2:30–4:00. SHAP
@@ -570,6 +723,11 @@ def presentation(a: dict, b: dict, c: dict) -> None:
 
 **Какой знаменатель у SLA?** Только карточки с корректным (неотрицательным) временем взятия и нормативом > 0:
 {num(k['sla_eligible'])}. Не взятые в работу ({num(k['unassigned'])}) не считаются выполненными.
+
+**Оценка модели — это вероятность?** Нет: калибровка проверена, в средних диапазонах оценка завышена. ROC AUC
+{num(b['auc'], 3)}, average precision {num(b['ap'], 3)}, F1 {pct(m['f1'])}.
+
+**Насколько точна доля пропусков?** {pct(m['fnr'])}, 95 % интервал {pct(m['fnr_low'])} – {pct(m['fnr_high'])}.
 
 **Почему пороги разные (0,18 и 0,0193)?** Это разные модели с разными шкалами оценок: `{task2.MODEL_VERSION}` на
 странице 2 и `lgbm_gate1__v001` на странице 3.

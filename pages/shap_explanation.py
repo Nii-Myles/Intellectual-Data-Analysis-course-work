@@ -173,7 +173,7 @@ else:
     t3_compare = False
     t3_outcome = ALL
     t3_card_lov = list(_LABELS.values())
-    t3_case_lov = [_LABELS[i] for i in task3.CASE_IDS.values()]
+    t3_case_lov = [_LABELS[i] for i in [*task3.CASE_IDS.values(), *task3.OTHER_IDS]]
     t3_outcome_lov = [ALL, *task3.OUTCOMES]
     t3_overview = pd.DataFrame({
         "Ранг": _TEAM["rank_in_team"],
@@ -251,7 +251,8 @@ else:
 ### Можно ли подтвердить объяснение исходными данными?
 
 Таблица вместо графика: аналитику нужны точные значения полей, чтобы перепроверить каждое из них.
-Узлы, учётные записи и адреса замаскированы.
+Узлы, учётные записи и адреса замаскированы. Первые три карточки — основной разбор (TP, FP, FN),
+дальше остальные пять.
 
 <|{t3_case}|toggle|lov={t3_case_lov}|on_change=t3_pick_case|>
 

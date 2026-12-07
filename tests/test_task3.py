@@ -142,3 +142,12 @@ def test_real_files_team_nine_manifest():
     assert team["EntityId"].tolist() == [522884, 520015, 526940, 521241, 523455, 524095, 528237, 519646]
     assert team["outcome"].value_counts().to_dict() == {"TP": 2, "TN": 2, "FP": 2, "FN": 2}
     assert data["residual"].max() <= task3.PROBA_TOLERANCE
+
+
+def test_masking_hides_names_in_registry_value():
+    from src.masking import mask
+
+    assert mask("изменил в реестре параметр (ivanova), отвечающий") == \
+        "изменил в реестре параметр (<имя>), отвечающий"
+    assert "ivanova" not in mask('значение параметра реестра "(ivanova)" на хосте')
+    assert "(Default)" in mask("параметр (Default)")

@@ -20,6 +20,7 @@ PROBA_TOLERANCE = 6e-7  # proba is stored with six decimals
 OUTCOMES = ["TP", "TN", "FP", "FN"]
 METADATA = {"EntityId", "y_true", "proba", "outcome", "base", "raw_score"}
 CASE_IDS = {"TP": 528237, "FP": 521241, "FN": 520015}
+OTHER_IDS = [519646, 526940, 522884, 523455, 524095]  # the remaining team cards
 HISTORY_WINDOW = ("2025-06-01", "2025-09-01")
 MIN_SIMILAR = 20
 NEUTRAL_BAND = 0.02

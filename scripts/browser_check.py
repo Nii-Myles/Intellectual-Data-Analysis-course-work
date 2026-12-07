@@ -9,6 +9,7 @@ files and saves one screenshot per page to reports/screenshots/.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,8 @@ def run(page) -> None:
     time.sleep(3)
 
     # ---- page 1
-    check("p1: 4 charts", page.locator(".js-plotly-plot").count() == 4)
+    check("p1: 5 charts", page.locator(".js-plotly-plot").count() == 5)
+    check("p1: hourly chart drawn", "Когда поступают карточки" in plot_text(page, 1))
     check("p1: total cards", digits(kpi(page, 0)) == str(want["total"]), kpi(page, 0))
     page.screenshot(path=str(SHOTS / "task1_soc_cards.png"), full_page=True)
 
@@ -127,7 +129,7 @@ def run(page) -> None:
     check("p2: missed incidents at 0.18", digits(kpi(page, 1)) == wanted, kpi(page, 1))
     page.screenshot(path=str(SHOTS / "task2_model.png"), full_page=True)
     gains_before = plot_text(page, 1)
-    slider = page.get_by_role("slider")
+    slider = page.get_by_role("slider").first
     slider.focus()
     page.keyboard.press("ArrowRight")
     value = wait_kpi(page, 1, f"{want['fn_high']}{want['positives']}")
@@ -152,6 +154,18 @@ def run(page) -> None:
     page.get_by_role("button", name="Сбросить").click()
     wait_kpi(page, 1, wanted)
 
+    check("p2: 5 charts", page.locator(".js-plotly-plot").count() == 5)
+    check("p2: cheapest threshold at k=10", "дешевле всего: 0,25" in plot_text(page, 4))
+    check("p2: risk bands table", "Уровень риска модели" in page.locator("body").inner_text())
+    cost_slider = page.get_by_role("slider").nth(1)
+    cost_slider.focus()
+    page.keyboard.press("Home")
+    time.sleep(4)
+    check("p2: cost slider updates chart", "дешевле всего: 0,65" in plot_text(page, 4))
+    page.get_by_role("button", name="Сбросить").click()
+    time.sleep(4)
+    check("p2: reset restores cost ratio", "дешевле всего: 0,25" in plot_text(page, 4))
+
     # ---- page 3
     open_page(page, "SHAP · команда 9", 3)
     body = page.locator("body")
@@ -167,6 +181,14 @@ def run(page) -> None:
     time.sleep(4)
     check("p3: case toggle updates review", "подтверждается данными" in body.inner_text())
     check("p3: case toggle links waterfall", "528237" in plot_text(page, 0))
+    page.get_by_role("button", name="524095 · TN").click()
+    time.sleep(4)
+    check("p3: review for a remaining card", "vctip.exe" in body.inner_text())
+    page.get_by_role("button", name="523455 · TN").click()
+    time.sleep(4)
+    shown = body.inner_text()
+    check("p3: registry name is masked",
+          "параметр (<имя>)" in shown and not re.search(r"параметр \((?!<имя>)", shown))
     page.get_by_text("Сравнить со всеми 320").click()
     time.sleep(3)
     check("p3: comparison adds 320 series", "320 карточек" in plot_text(page, 1))

@@ -11,6 +11,9 @@ FQDN_RE = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.(?:lan|local|ru|com)\b", re.IGNORE
 ACCOUNT_RE = re.compile(r"\b(?:iaivd|da|dl)\\+[\w.-]+", re.IGNORECASE)
 USER_PATH_RE = re.compile(r"(\\+Users\\+)[^\\\s\"]+", re.IGNORECASE)
 QUOTED_USER_RE = re.compile(r"((?:[Пп]ользовател\w*|[Тт]ип входа:?)\s+\"?)(?!с |в )([\w$.-]{3,})")
+# Registry value names in alert texts can be a person's name: «параметр (ivanova)».
+REG_VALUE_RE = re.compile(
+    r"([Пп]араметр\w*(?:\s+реестра)?\s+\\*\"?\()(?!Default\)|по умолчанию\))[^)]+(\))")
 SYSTEM_WORDS = {"система", "system", "windows", "анонимный", "вход", "unknown"}
 IDENTITY_FIELDS = [
     "Hostname Цели", "Hostname атакующего", "suser", "duser",
@@ -47,6 +50,7 @@ def mask(text: str, names: list[str] | None = None) -> str:
     for name in names or []:
         text = re.sub(re.escape(name), "<имя>", text, flags=re.IGNORECASE)
     text = USER_PATH_RE.sub(r"\1<имя>", text)
+    text = REG_VALUE_RE.sub(r"\1<имя>\2", text)
     text = QUOTED_USER_RE.sub(
         lambda m: m.group(0) if m.group(2).lower() in SYSTEM_WORDS else m.group(1) + "<имя>", text)
     return IP_RE.sub(_mask_ip, text)

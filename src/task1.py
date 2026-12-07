@@ -51,6 +51,7 @@ def prepare(raw: pd.DataFrame) -> pd.DataFrame:
     local = frame["created"].dt.tz_convert(LOCAL_TZ)
     frame["date"] = local_dates(frame["created"])
     frame["weekday"] = local.dt.dayofweek
+    frame["hour"] = local.dt.hour
     frame["hour_bin"] = local.dt.hour // 3
     frame["verdict_group"] = frame["verdict"].map(verdict_group)
     frame["severity"] = frame["severity"].fillna(NOT_SPECIFIED)
@@ -114,6 +115,27 @@ def weekly(frame: pd.DataFrame, start=None, end=None) -> pd.DataFrame:
     table["partial"] = (table.index < start) | (table.index + pd.Timedelta(days=6) > end)
     table.index.name = "week"
     return table
+
+
+def hourly(frame: pd.DataFrame, days) -> tuple[pd.DataFrame, dict]:
+    """Cards per hour of a typical day (МСК), weekdays and weekends separately.
+
+    `days` are the dates of the period on which the SOC received any card, so a
+    filtered selection counts its quiet days as zeros but ignores gaps in the data.
+    """
+    days = pd.DatetimeIndex(pd.Series(days).dropna().unique()).sort_values()
+    counts = (
+        frame.groupby(["date", "hour"]).size().unstack(fill_value=0)
+        .reindex(index=days, columns=range(24), fill_value=0)
+    )
+    table = pd.DataFrame(index=pd.RangeIndex(24, name="hour"))
+    sizes = {}
+    for name, mask in [("weekday", days.dayofweek < 5), ("weekend", days.dayofweek >= 5)]:
+        part = counts[mask]
+        sizes[name] = len(part)
+        table[f"{name}_median"] = part.median() if len(part) else np.nan
+        table[f"{name}_p90"] = part.quantile(0.9) if len(part) else np.nan
+    return table, sizes
 
 
 def top_rules(frame: pd.DataFrame, n: int = 10) -> pd.DataFrame:

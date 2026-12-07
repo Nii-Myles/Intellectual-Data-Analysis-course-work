@@ -21,6 +21,19 @@ def _finding_weekly(table) -> str:
             f"{typical}. Без вердикта {pct(unknown)} карточек выборки.")
 
 
+def _finding_hourly(table, sizes) -> str:
+    median = table["weekday_median"]
+    if not sizes["weekday"] or not median.max():
+        return f"**Вывод.** {NO_DATA}: в типичный будний день карточек по часам нет."
+    peak, quiet = int(median.idxmax()), int(median.idxmin())
+    text = (f"**Вывод.** В типичный будний день пик в {peak:02d}:00 — {num(median.max(), 1)} "
+            f"карточек в час, минимум в {quiet:02d}:00 — {num(median.min(), 1)}. В загруженный день "
+            f"в час пика приходит {num(table.loc[peak, 'weekday_p90'], 1)}.")
+    if sizes["weekend"]:
+        text += (f" Максимум выходного дня — {num(table['weekend_median'].max(), 1)} в час.")
+    return text + " Смены стоит сверять с этим профилем."
+
+
 def _finding_rules(table, false_alarms: int) -> str:
     if table.empty:
         return f"**Вывод.** {NO_DATA}: ложных тревог в выборке нет."
@@ -69,7 +82,10 @@ def build_view(frame, start=None, end=None, severities=(), verdicts=()) -> dict:
     rules = task1.top_rules(data)
     stats = task1.response_stats(data)
     heat = task1.sla_heatmap(data)
+    by_hour, day_counts = task1.hourly(data, select(frame, start, end)["date"])
     return {
+        "t1_fig_hourly": charts.hourly_load(by_hour, day_counts),
+        "t1_say_hourly": _finding_hourly(by_hour, day_counts),
         "t1_total": num(k["total"]),
         "t1_real": num(k["real"]),
         "t1_real_share": pct(k["real_share"]),
@@ -163,6 +179,16 @@ else:
             "Число карточек по неделям (с понедельника) с разбивкой по вердикту.",
             "Столбцы с накоплением показывают сразу и общий объём, и его состав во времени.",
             "t1_say_weekly") + """
+|>
+
+<|part|class_name=panel|
+<|chart|figure={t1_fig_hourly}|height=430px|>
+""" + explain(
+            "Сколько карточек приходит в каждый час: в типичный будний и выходной день и в загруженный "
+            "будний. Считаются дни периода, когда поступала хотя бы одна карточка.",
+            "Линии по часам показывают суточный ритм и позволяют сравнить будни с выходными; медиана "
+            "не искажается редкими всплесками, а пунктир показывает, к чему готовиться.",
+            "t1_say_hourly") + """
 |>
 
 <|part|class_name=panel|

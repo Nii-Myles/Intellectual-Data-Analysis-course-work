@@ -1,8 +1,11 @@
 """Checks on the real local files against independent plain aggregations."""
 
+import json
+
 import pandas as pd
 import pytest
 
+from scripts.update_case_snapshot import SNAPSHOT, snapshot
 from src import task1, task2
 from src.data_loader import DataFileError, locate
 
@@ -51,5 +54,20 @@ def test_pages_build_with_real_data():
     assert model_evaluation.build_view(task2.load(), threshold=0.5)["t2_threshold_label"] == "0,50"
     for label in shap_explanation.t3_card_lov:
         assert shap_explanation.card_view(int(label.split()[0]))["t3_fig_waterfall"].data
+    assert len(shap_explanation.t3_case_lov) == 8
     for label in shap_explanation.t3_case_lov:
-        assert len(shap_explanation.case_view(label)["t3_evidence"]) == 8
+        view = shap_explanation.case_view(label)
+        assert len(view["t3_evidence"]) == 8 and "Что проверить" in view["t3_review"]
+
+
+def test_reviewed_card_numbers_have_not_changed():
+    """The card reviews are written by hand: if the numbers move, reread the text."""
+    for key in ("cards_practice", "shap_cards", "cards_raw", "ml_dataset", "freq_maps"):
+        real_file(key)
+    stored = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    current = snapshot()
+    assert sorted(current) == sorted(stored)
+    for card_id, values in stored.items():
+        assert current[card_id] == values, (
+            f"Card {card_id} changed: check its text in src/cases.py, then run "
+            "python -m scripts.update_case_snapshot")

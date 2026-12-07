@@ -106,3 +106,14 @@ def test_empty_selection_gives_no_data_not_zero_rates():
                    charts.response_boxes(task1.response_stats(empty)),
                    charts.sla_heatmap(*task1.sla_heatmap(empty))):
         assert figure.layout.annotations[0].text == "Нет данных"
+
+
+def test_hourly_profile_counts_quiet_days_as_zero():
+    cards = pd.DataFrame({"date": pd.to_datetime(["2025-01-06"] * 3 + ["2025-01-11"]),
+                          "hour": [9, 9, 10, 9]})
+    days = pd.to_datetime(["2025-01-06", "2025-01-07", "2025-01-11"])  # Mon, Tue, Sat
+    table, sizes = task1.hourly(cards, days)
+    assert sizes == {"weekday": 2, "weekend": 1}
+    assert table.loc[9, "weekday_median"] == 1.0  # (2 + 0) / 2
+    assert table.loc[9, "weekend_median"] == 1.0
+    assert table.loc[3, "weekday_median"] == 0.0
