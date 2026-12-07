@@ -1,0 +1,32 @@
+.kpi {
+  background: #ffffff;
+  border: 1px solid rgba(11, 11, 11, 0.1);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  color: #666666;
+  font-size: 0.85rem;
+}
+.kpi p { margin: 0; }
+.kpi-value { color: #191919; font-size: 1.6rem; font-weight: 700; }
+.kpi.danger { border: 2px solid #dc3c3d; }
+.panel {
+  background: #ffffff;
+  border: 1px solid rgba(11, 11, 11, 0.1);
+  border-radius: 8px;
+  padding: 1rem 1.2rem;
+  margin: 1rem 0;
+}
+.scope { display: block; color: #666666; font-size: 0.85rem; margin: 0.5rem 0; }
+.finding {
+  border-left: 4px solid #257de0;
+  background: #f3f8fe;
+  padding: 0.2rem 0.9rem;
+}
+.warning {
+  display: block;
+  border-left: 4px solid #f2a600;
+  background: #fff8e8;
+  padding: 0.6rem 0.9rem;
+  margin-top: 0.8rem;
+}
+.filters { align-items: center; }

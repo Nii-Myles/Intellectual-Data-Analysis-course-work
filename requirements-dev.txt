@@ -1,0 +1,3 @@
+# Only for `python -m scripts.browser_check` (uses the installed Microsoft Edge).
+-r requirements.txt
+playwright==1.65.3

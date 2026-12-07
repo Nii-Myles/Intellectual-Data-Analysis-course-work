@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+PROJECT_SPEC.md
+
+# Local course data and machine-specific paths (never commit)
+data/*
+!data/README.md
+*.parquet
+*.csv
+*.joblib
+
+# Generated caches and sensitive outputs
+cache/
+reports/local/
