@@ -35,7 +35,7 @@ Linux / macOS: `python3.12 -m venv .venv && source .venv/bin/activate`, дале
 ```powershell
 python -m scripts.build_reports        # пересоздать отчёты в reports/
 python -m pip install -r requirements-dev.txt
-python -m scripts.browser_check        # проверка всех элементов управления в Microsoft Edge
+python -m scripts.browser_check       
 ```
 
 Тесты запускаются на GitHub (Windows, Linux, macOS) при каждой отправке — см. `.github/workflows/tests.yml`.
@@ -96,7 +96,7 @@ reports/, notebooks/ отчёты, скриншоты, EDA
 
 ## Проверено
 
-Windows 11, Python 3.12.10, Microsoft Edge 158; pandas 2.3.3, NumPy 2.3.5, PyArrow 21.0.0,
+Windows 11, Python 3.12.10; pandas 2.3.3, NumPy 2.3.5, PyArrow 21.0.0,
 Plotly 7.2.0, taipy-gui 4.1.2. Приложение на Linux и macOS вручную не проверялось.
 
 ## Известные ограничения
