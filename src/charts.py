@@ -171,7 +171,7 @@ def sla_heatmap(breaches: pd.DataFrame, eligible: pd.DataFrame, rate: pd.DataFra
         ])
     figure = go.Figure(go.Heatmap(
         z=z, x=task1.HOUR_BINS, y=task1.WEEKDAYS, text=text, texttemplate="%{text}",
-        customdata=custom, xgap=2, ygap=2, zmin=0,
+        customdata=custom, xgap=2, ygap=2, zmin=0, zmax=100,  # same colour = same rate under any filter
         colorscale=[[0, "#eef5fe"], [0.5, "#6aabf1"], [1, "#0e3d7e"]],
         colorbar=dict(title="%"),
         hovertemplate="%{y}, %{x} ч<br>Нарушений: %{customdata[0]} из %{customdata[1]}"
@@ -267,11 +267,13 @@ def category_misses(table: pd.DataFrame, label: str = "категориям IRP"
 
 def threshold_tradeoff(curve: pd.DataFrame, current: float, default: float) -> go.Figure:
     title = "Что меняет порог: риск пропуска против объёма очереди"
-    if curve.empty or curve["fnr"].isna().all():
+    if curve.empty or curve["prioritized_share"].isna().all():
         return empty(title)
     figure = go.Figure()
     for column, name, color in [("fnr", "Пропущено инцидентов (FNR)", RED),
                                 ("prioritized_share", "Доля карточек в приоритетной очереди", BLUE)]:
+        if curve[column].isna().all():  # no incidents: the miss rate is undefined
+            continue
         figure.add_scatter(
             x=curve["threshold"].tolist(), y=(curve[column] * 100).tolist(), mode="lines",
             name=name, line=dict(color=color, width=2),
@@ -283,7 +285,7 @@ def threshold_tradeoff(curve: pd.DataFrame, current: float, default: float) -> g
                      annotation_position="bottom right")
     figure.update_xaxes(title="Порог оценки инцидента", range=[0, 1])
     figure.update_yaxes(title="%", range=[0, 103])
-    return _layout(figure, title, hovermode="x unified")
+    return _layout(figure, title, hovermode="x unified", showlegend=True)
 
 
 def error_cost(curve: pd.DataFrame, best: pd.Series, current: float, default: float,

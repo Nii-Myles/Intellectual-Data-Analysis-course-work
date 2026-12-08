@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src import task2
+from src import charts, task2
 from src.common import select, wilson
 
 
@@ -135,3 +135,9 @@ def test_calibration_bins_and_risk_bands():
     bands = task2.risk_bands(frame)
     assert bands.loc[4, "incidents"] == 2 and bands.loc[1, "share_of_incidents"] == 0
     assert task2.risk_bands(_scored([1], [0.5])).empty
+
+
+def test_threshold_chart_keeps_queue_share_without_incidents():
+    curve = task2.threshold_curve(frame([0.9, 0.1], [0, 0]))
+    figure = charts.threshold_tradeoff(curve, 0.18, 0.18)
+    assert [trace.name for trace in figure.data] == ["Доля карточек в приоритетной очереди"]

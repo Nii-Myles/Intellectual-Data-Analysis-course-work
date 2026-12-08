@@ -20,6 +20,21 @@ def _label(row) -> str:
     return f"{int(row['EntityId'])} · {row['outcome']}"
 
 
+def audit_text(audit: dict) -> str:
+    """Success is stated only when every check passed."""
+    if not audit["passed"]:
+        ids = ", ".join(str(int(i)) for i in audit["failing_ids"][:20]) or "нет"
+        return (f"ВНИМАНИЕ: проверка вкладов НЕ пройдена. Карточек, где оценка не восстанавливается: "
+                f"{len(audit['failing_ids'])} (EntityId: {ids}); несовпадений исхода с порогом: "
+                f"{audit['outcome_mismatches']}. Объяснениям на этой странице доверять нельзя.")
+    raw = ("Независимого raw_score в файле нет, поэтому это проверка восстановления вероятности."
+           if audit["max_raw_residual"] is None else
+           f"Сверка с raw_score тоже пройдена (максимум {audit['max_raw_residual']:.2e}).")
+    return (f"Проверка вкладов: для всех {audit['cards']} карточек base + сумма вкладов восстанавливает "
+            f"оценку; максимальное расхождение {audit['max_residual']:.2e} (команда 9: "
+            f"{audit['team_max_residual']:.2e}, допуск 6e-07), несовпадений исхода с порогом 0. {raw}")
+
+
 def _value_map(card_id: int, features: list[str]) -> dict[str, str]:
     try:
         raw, values = task3.card_values()
@@ -74,7 +89,8 @@ def groups_view(outcome: str) -> dict:
         "t3_say_groups": (
             f"**Вывод.** Найденные и пропущенные инциденты сильнее всего расходятся по «{gap}»: "
             f"TP {signed(all_means.loc['TP', gap])}, FN {signed(all_means.loc['FN', gap])}. В каждой группе "
-            "всего 2 карточки — это наблюдение, а не статистика."
+            "всего 2 карточки — это наблюдение, а не статистика. Вывод всегда описывает все 8 карточек "
+            "команды, независимо от выбранной группы."
         ),
     }
 
@@ -111,15 +127,17 @@ def case_view(label: str) -> dict:
         "t3_review": (
             f"### {review['judgement']}\n\n"
             f"**Что видит модель.** {review['why']}\n\n"
-            f"**Что установил аналитик.** {review['analyst']}\n\n"
+            f"**Что установил аналитик** (пересказ полей «Комментарий», «Решение», «Принятые меры»; "
+            f"модель их не получает). {review['analyst']}\n\n"
             f"**Ограничения и альтернативное объяснение.** {review['doubt']}\n\n"
             f"**Что проверить в SOC.** {review['check']}"
         ),
         "t3_history_note": (
             "История — размеченные карточки окна обучения (июнь–август 2025), средняя доля "
             f"инцидентов {pct(base)}. Совпадение с историей — это связь, а не доказательство: модель "
-            "учитывает сочетания признаков. Источники: cards_raw.parquet, iavd_ml_dataset.parquet, "
-            "freq_maps.json."
+            "учитывает сочетания признаков. Значения восстановлены по учебному коду (до кодирования "
+            "признаков); тексты разборов написаны вручную для этой версии данных. Источники: "
+            "cards_raw.parquet, iavd_ml_dataset.parquet, freq_maps.json."
         ),
     }
 
@@ -161,6 +179,7 @@ def t3_reset(state, *args):
 try:
     _DATA, _FEATURES = task3.load()
     _TEAM = task3.team_cards(_DATA)
+    task3.check_team(_TEAM)
 except (DataFileError, ValueError) as error:
     page = Markdown(error_page(TITLE, str(error)))
 else:
@@ -184,13 +203,8 @@ else:
             {True: "инцидент", False: "не инцидент"}),
         "Исход": _TEAM["outcome"],
     }).reset_index(drop=True)
-    t3_audit = (
-        f"Проверка вкладов: для всех {_AUDIT['cards']} карточек base + сумма 73 вкладов восстанавливает "
-        f"оценку; максимальное расхождение {_AUDIT['max_residual']:.2e} (команда 9: "
-        f"{_AUDIT['team_max_residual']:.2e}, допуск 6e-07), несовпадений исхода с порогом "
-        f"{_AUDIT['outcome_mismatches']}. Независимого raw_score в файле нет, поэтому это проверка "
-        "восстановления вероятности."
-    )
+    t3_audit = audit_text(_AUDIT)
+    _AUDIT_CLASS = "scope" if _AUDIT["passed"] else "warning"
     t3_label_warning = cases.LABEL_WARNING
     for _view in (card_view(int(_DEFAULT_CARD.split()[0])), case_view(_DEFAULT_CARD),
                   importance_view(False), groups_view(ALL)):
@@ -204,9 +218,12 @@ else:
 Восемь карточек отобраны поровну по исходам (2 TP, 2 TN, 2 FP, 2 FN), поэтому по ним **нельзя**
 судить о точности модели в потоке. Это другая модель и другой порог, чем на странице «Инференс».
 
+**TP** — инцидент найден; **TN** — тревоги нет, и это верно; **FP** — модель подняла ложную тревогу;
+**FN** — модель пропустила настоящий инцидент.
+
 <|{{t3_overview}}|table|show_all|>
 
-<|{{t3_audit}}|text|class_name=scope|>
+<|{{t3_audit}}|text|class_name={_AUDIT_CLASS}|>
 
 <|part|class_name=panel|
 <|layout|columns=1 auto|class_name=filters|

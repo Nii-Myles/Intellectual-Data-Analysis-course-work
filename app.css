@@ -30,3 +30,4 @@
   margin-top: 0.8rem;
 }
 .filters { align-items: center; }
+.wide-slider { width: 100% !important; max-width: 46rem; }

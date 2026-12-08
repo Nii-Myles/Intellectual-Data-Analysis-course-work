@@ -25,8 +25,8 @@ def _finding_gains(curve) -> str:
     if curve.empty:
         return f"**Вывод.** {NO_DATA}."
     found = task2.gain_at(curve, 0.25)
-    return (f"**Вывод.** Первые 25 % очереди содержат {pct(found)} реальных инцидентов против "
-            "25 % при случайном порядке. Кривая не зависит от порога: она использует только порядок "
+    return (f"**Вывод.** Среди размеченных карточек первые 25 % очереди по оценке модели содержат "
+            f"{pct(found)} подтверждённых инцидентов против 25 % при случайном порядке. Кривая не зависит от порога: она использует только порядок "
             "оценок.")
 
 
@@ -41,10 +41,13 @@ def _finding_categories(table, label: str) -> str:
 
 
 def _finding_threshold(current, default, threshold) -> str:
-    if not current["positives"]:
+    if not current["n"]:
         return f"**Вывод.** {NO_DATA}."
+    if not current["positives"]:
+        return (f"**Вывод.** Реальных инцидентов в выборке нет, доля пропусков не определена. В очереди "
+                f"при пороге {num(threshold, 2)} — {pct(current['prioritized_share'])} размеченных карточек.")
     text = (f"**Вывод.** Порог {num(threshold, 2)}: пропуск {pct(current['fnr'])}, в приоритетной "
-            f"очереди {pct(current['prioritized_share'])} карточек.")
+            f"очереди {pct(current['prioritized_share'])} размеченных карточек.")
     if round(threshold, 2) != DEFAULT:
         text += (f" Относительно {num(DEFAULT, 2)}: пропущенных {current['fn'] - default['fn']:+d}, "
                  f"выделенных {current['prioritized'] - default['prioritized']:+d}.")
@@ -188,7 +191,7 @@ else:
 
 Порог оценки инцидента: **<|{{t2_threshold_label}}|text|raw|>** (исходный 0,18)
 
-<|{{t2_threshold}}|slider|min=0|max=1|step=0.01|on_change=t2_apply|change_delay=250|>
+<|{{t2_threshold}}|slider|min=0|max=1|step=0.01|on_change=t2_apply|change_delay=250|class_name=wide-slider|>
 
 <|layout|columns=1 1 1 1 1 1|class_name=kpis|
 {_kpi("Пропущено инцидентов (FNR)", "t2_fnr", "danger")}
@@ -223,7 +226,7 @@ else:
 <|chart|figure={t2_fig_categories}|height=430px|>
 """ + explain(
             "Долю пропущенных инцидентов в каждой категории IRP с числом пропусков и инцидентов.",
-            "Отсортированные полосы выявляют систематически слабые зоны; усы 95 % интервала (Уилсона) "
+            "Отсортированные полосы выявляют слабые зоны; усы 95 % интервала (Уилсона) "
             "показывают, насколько можно верить доле при малой выборке.",
             "t2_say_categories") + """
 Категории с менее чем 20 инцидентами (выводы по ним ненадёжны):
@@ -247,7 +250,7 @@ else:
 <|part|class_name=panel|
 Сколько ложных тревог стоит один пропущенный инцидент: **<|{t2_cost_label}|text|raw|>**
 
-<|{t2_cost}|slider|min=1|max=30|step=1|on_change=t2_apply|change_delay=250|>
+<|{t2_cost}|slider|min=1|max=30|step=1|on_change=t2_apply|change_delay=250|class_name=wide-slider|>
 
 <|chart|figure={t2_fig_cost}|height=430px|>
 """ + explain(

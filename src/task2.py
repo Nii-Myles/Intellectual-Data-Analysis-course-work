@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.common import NOT_SPECIFIED, local_dates, ratio, wilson
-from src.data_loader import locate
+from src.data_loader import read_parquet
 
 MODEL_VERSION = "wlarf-dec-jun-v3"
 DEFAULT_THRESHOLD = 0.18  # incident score; complement of the stored FP threshold 0.82
@@ -48,7 +48,7 @@ def prepare(raw: pd.DataFrame) -> pd.DataFrame:
 
 @lru_cache(maxsize=1)
 def load() -> pd.DataFrame:
-    return prepare(pd.read_parquet(locate("predictions"), columns=list(COLUMNS)))
+    return prepare(read_parquet("predictions", list(COLUMNS), optional=("version", "risk_level")))
 
 
 def labelled(frame: pd.DataFrame) -> pd.DataFrame:

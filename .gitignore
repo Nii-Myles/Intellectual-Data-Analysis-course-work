@@ -10,6 +10,7 @@ data/*
 *.parquet
 *.csv
 *.joblib
+*.zip
 
 # Generated caches and sensitive outputs
 cache/

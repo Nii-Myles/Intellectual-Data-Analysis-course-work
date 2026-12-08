@@ -179,7 +179,7 @@ def run(page) -> None:
     check("p3: card selector updates waterfall", "524095" in plot_text(page, 0))
     page.get_by_role("button", name="528237 · TP").click()
     time.sleep(4)
-    check("p3: case toggle updates review", "подтверждается данными" in body.inner_text())
+    check("p3: case toggle updates review", "частично подтверждается исходными данными" in body.inner_text())
     check("p3: case toggle links waterfall", "528237" in plot_text(page, 0))
     page.get_by_role("button", name="524095 · TN").click()
     time.sleep(4)

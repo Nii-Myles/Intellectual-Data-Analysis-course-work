@@ -1,8 +1,13 @@
 """Engineered features of model lgbm_gate1__v001.
 
 Adapted from the course-provided `course_ml/data.py` (functions `prepare` and
-helpers) so that the values shown next to SHAP contributions are the values the
-model actually received. Only the transforms are reproduced; no model is run.
+helpers) to reconstruct the values shown next to SHAP contributions, as they are
+before encoding (TF-IDF, one-hot, scaling). Only these transforms are
+reproduced; no model is run.
+
+One difference: `prepare` computes the `freq_*` shares over its own window, while
+here the supplied `freq_maps.json` is used (0 for unseen values). The training
+code is not available, so exact equality of those two features is unverified.
 """
 
 from __future__ import annotations
@@ -81,7 +86,7 @@ def _private_share(value) -> float:
 
 
 def engineer(cards: pd.DataFrame, freq_maps: dict) -> pd.DataFrame:
-    """One row of model input values (before encoding) per card."""
+    """One row of reconstructed pre-encoding feature values per card."""
     created = pd.to_datetime(cards["Создан"], format="ISO8601", utc=True)
     first = pd.to_datetime(cards["Время первого события"], format="ISO8601", utc=True)
     last = pd.to_datetime(cards["Время последнего события"], format="ISO8601", utc=True)

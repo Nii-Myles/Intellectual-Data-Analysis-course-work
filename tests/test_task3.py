@@ -151,3 +151,35 @@ def test_masking_hides_names_in_registry_value():
         "изменил в реестре параметр (<имя>), отвечающий"
     assert "ivanova" not in mask('значение параметра реестра "(ivanova)" на хосте')
     assert "(Default)" in mask("параметр (Default)")
+
+
+@pytest.mark.parametrize("column, value", [("base", np.nan), ("base", np.inf)])
+def test_join_rejects_unusable_base(column, value):
+    cards, shap = tables(FOUR, [1, 0, 0, 1])
+    shap.loc[0, column] = value
+    with pytest.raises(ValueError, match="base"):
+        task3.join(cards, shap)
+
+
+def test_join_rejects_labels_outside_zero_one():
+    cards, shap = tables(FOUR, [1, 0, 0, 1])
+    cards.loc[0, "y_true"] = shap.loc[0, "y_true"] = 2
+    with pytest.raises(ValueError, match="y_true"):
+        task3.join(cards, shap)
+
+
+def test_audit_fails_on_nan_or_wrong_residual_and_raw_score():
+    data, _ = built(FOUR, [1, 0, 0, 1])
+    assert task3.audit(data)["passed"]
+    for bad in (np.nan, 0.5):
+        broken = data.copy()
+        broken.loc[0, "residual"] = bad
+        result = task3.audit(broken)
+        assert not result["passed"] and result["failing_ids"] == [100]
+    assert not task3.audit(data.assign(raw_residual=1.0))["passed"]
+
+
+def test_team_with_other_cards_is_reported():
+    data, _ = built(FOUR, [1, 0, 0, 1])
+    with pytest.raises(ValueError, match="528237"):
+        task3.check_team(data)

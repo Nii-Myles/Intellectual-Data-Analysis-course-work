@@ -51,14 +51,23 @@ def _finding_response(stats, sla) -> str:
     medians = ", ".join(f"{s.lower()} — {num(v, 1)} мин" for s, v in stats["median"].items())
     text = f"**Вывод.** Медианы: {medians}."
     if "Критическая" in stats.index and "Высокая" in stats.index:
-        slower = stats.loc["Критическая", "median"] > stats.loc["Высокая", "median"]
-        text += (" Критические берут в работу **медленнее** высоких." if slower
-                 else " Критические берут в работу быстрее высоких.")
+        critical, high = stats.loc["Критическая", "median"], stats.loc["Высокая", "median"]
+        if critical > high:
+            text += " Критические берут в работу **медленнее** высоких."
+        elif critical < high:
+            text += " Критические берут в работу быстрее высоких."
+        else:
+            text += " Медианы критических и высоких карточек равны."
     if "Критическая" in sla.index:
         row = sla.loc["Критическая"]
         text += (f" SLA критических нарушен в {pct(row['share'])} случаев "
                  f"({num(row['breaches'])} из {num(row['eligible'])}; медианный норматив "
                  f"{num(row['sla_median_min'])} мин).")
+    # Same rule as the chart: a log axis needs positive lower whiskers.
+    if (stats["p10"] > 0).all():
+        text += " Шкала графика логарифмическая: значения различаются в сотни раз."
+    else:
+        text += " Шкала графика обычная: в выборке есть нулевые значения."
     return text
 
 
@@ -96,7 +105,8 @@ def build_view(frame, start=None, end=None, severities=(), verdicts=()) -> dict:
             f"Доли инцидентов и ложных тревог — от всех {num(k['total'])} карточек выборки "
             f"(без вердикта {num(k['unknown'])}, другое {num(k['other'])}). Время до взятия — по "
             f"{num(k['valid_response'])} корректным интервалам; не взято в работу "
-            f"{num(k['unassigned'])}, отрицательный интервал {num(k['negative_interval'])} (исключены). "
+            f"{num(k['unassigned'])}, отрицательный интервал {num(k['negative_interval'])}, некорректная дата создания "
+            f"{num(k['bad_created'])} (исключены). "
             f"SLA: {num(k['sla_breaches'])} нарушений из {num(k['sla_eligible'])} карточек, "
             "где есть корректный интервал и норматив > 0."
         ),
@@ -205,7 +215,7 @@ else:
 """ + explain(
             "Время от создания до взятия в работу (не время решения): медиана, 25–75 %, 10–90 %.",
             "Диаграмма размаха показывает типичное значение и разброс; среднее исказили бы "
-            "многодневные выбросы. Шкала логарифмическая, потому что значения различаются в сотни раз.",
+            "многодневные выбросы.",
             "t1_say_response") + """
 |>
 

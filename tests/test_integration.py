@@ -27,7 +27,8 @@ def test_task1_matches_independent_counts():
     eligible = (seconds >= 0) & (raw["SLA по взятию в работу Атаки"] > 0)
     assert k["sla_eligible"] == eligible.sum()
     assert k["sla_breaches"] == (eligible & (seconds * 1000 > raw["SLA по взятию в работу Атаки"])).sum()
-    assert k["valid_response"] + k["negative_interval"] + k["unassigned"] == k["total"]
+    parts = ("valid_response", "negative_interval", "unassigned", "bad_created")
+    assert sum(k[p] for p in parts) == k["total"]
     breaches, total, _ = task1.sla_heatmap(task1.load())
     assert total.to_numpy().sum() == k["sla_eligible"]
     assert breaches.to_numpy().sum() == k["sla_breaches"]

@@ -6,6 +6,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import pandas as pd
+import pyarrow.parquet as pq
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -54,6 +57,16 @@ def find_matches(filename: str, root: Path) -> list[Path]:
     if not root.is_dir():
         return []
     return sorted(p for p in root.rglob(filename) if p.is_file())
+
+
+def read_parquet(key: str, columns, optional=()) -> pd.DataFrame:
+    """Read the needed columns; name the missing ones instead of failing obscurely."""
+    path = locate(key)
+    available = set(pq.ParquetFile(path).schema_arrow.names)
+    absent = [c for c in columns if c not in available and c not in optional]
+    if absent:
+        raise DataFileError(f"В файле {path.name} нет колонок: {', '.join(absent)}.")
+    return pd.read_parquet(path, columns=[c for c in columns if c in available])
 
 
 def locate(key: str, root: Path | None = None) -> Path:

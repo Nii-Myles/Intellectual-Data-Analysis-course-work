@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.common import LOCAL_TZ, NOT_SPECIFIED, local_dates, ordered_severities, ratio
-from src.data_loader import locate
+from src.data_loader import read_parquet
 
 COLUMNS = {
     "EntityId": "card_id",
@@ -59,7 +59,8 @@ def prepare(raw: pd.DataFrame) -> pd.DataFrame:
 
     seconds = (frame["assigned"] - frame["created"]).dt.total_seconds()
     frame["interval_status"] = np.select(
-        [seconds.isna(), seconds < 0], ["unassigned", "negative"], default="valid"
+        [frame["created"].isna(), seconds.isna(), seconds < 0],
+        ["bad_created", "unassigned", "negative"], default="valid"
     )
     frame["response_seconds"] = seconds.where(seconds >= 0)
     sla = pd.to_numeric(frame["sla_ms"], errors="coerce")
@@ -71,7 +72,7 @@ def prepare(raw: pd.DataFrame) -> pd.DataFrame:
 
 @lru_cache(maxsize=1)
 def load() -> pd.DataFrame:
-    return prepare(pd.read_parquet(locate("incidents"), columns=list(COLUMNS)))
+    return prepare(read_parquet("incidents", list(COLUMNS)))
 
 
 def kpis(frame: pd.DataFrame) -> dict:
@@ -92,6 +93,7 @@ def kpis(frame: pd.DataFrame) -> dict:
         "valid_response": int(status.get("valid", 0)),
         "negative_interval": int(status.get("negative", 0)),
         "unassigned": int(status.get("unassigned", 0)),
+        "bad_created": int(status.get("bad_created", 0)),
         "sla_eligible": eligible,
         "sla_breaches": breaches,
         "sla_breach_share": ratio(breaches, eligible),

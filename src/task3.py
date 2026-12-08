@@ -17,6 +17,7 @@ from src.masking import identifiers, mask
 TEAM = 9
 THRESHOLD = 0.0193
 PROBA_TOLERANCE = 6e-7  # proba is stored with six decimals
+RAW_TOLERANCE = 1e-6  # for the log-odds check, when raw_score is supplied
 OUTCOMES = ["TP", "TN", "FP", "FN"]
 METADATA = {"EntityId", "y_true", "proba", "outcome", "base", "raw_score"}
 CASE_IDS = {"TP": 528237, "FP": 521241, "FN": 520015}
@@ -51,6 +52,17 @@ def outcome_of(y_true: int, proba: float, threshold: float = THRESHOLD) -> str:
 
 def join(cards: pd.DataFrame, shap: pd.DataFrame) -> pd.DataFrame:
     """Validated one-to-one join of assignments and contributions."""
+    for name, table, needed in [
+        ("cards_practice", cards, ["team", "rank_in_team", "EntityId", "y_true", "proba", "outcome"]),
+        ("shap_cards", shap, ["EntityId", "y_true", "proba", "outcome", "base"]),
+    ]:
+        absent = [c for c in needed if c not in table.columns]
+        if absent:
+            raise ValueError(f"В {name} нет колонок: {', '.join(absent)}.")
+    if not np.isfinite(pd.to_numeric(shap["base"], errors="coerce")).all():
+        raise ValueError("В shap_cards есть пропуски или нечисловые значения base.")
+    if not (cards["y_true"].isin([0, 1]).all() and shap["y_true"].isin([0, 1]).all()):
+        raise ValueError("Метка y_true должна быть 0 или 1.")
     features = feature_names(shap)
     values = shap[features].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(values).all():
@@ -90,14 +102,31 @@ def team_cards(data: pd.DataFrame, team: int = TEAM) -> pd.DataFrame:
     return data[data["team"] == team].sort_values("rank_in_team")
 
 
+def check_team(team: pd.DataFrame) -> None:
+    """The page and the written reviews need exactly the eight assigned cards."""
+    expected = {*CASE_IDS.values(), *OTHER_IDS}
+    found = set(team["EntityId"].astype(int))
+    if found != expected or len(team) != len(expected):
+        raise ValueError(
+            f"Набор команды {TEAM} не совпадает с разобранным: нет карточек "
+            f"{sorted(expected - found)}, лишние {sorted(found - expected)}.")
+
+
 def audit(data: pd.DataFrame) -> dict:
     team = team_cards(data)
+    # "not <=" so that a NaN residual counts as a failure.
+    failed = ~(data["residual"] <= PROBA_TOLERANCE)
+    if "raw_residual" in data:
+        failed |= ~(data["raw_residual"] <= RAW_TOLERANCE)
+    mismatches = int((~data["outcome_consistent"]).sum())
     return {
+        "passed": bool(not failed.any() and not mismatches),
+        "max_raw_residual": float(data["raw_residual"].max()) if "raw_residual" in data else None,
         "cards": len(data), "teams": int(data["team"].nunique()),
         "max_residual": float(data["residual"].max()),
         "team_max_residual": float(team["residual"].max()),
-        "failing_ids": data.loc[data["residual"] > PROBA_TOLERANCE, "EntityId"].tolist(),
-        "outcome_mismatches": int((~data["outcome_consistent"]).sum()),
+        "failing_ids": data.loc[failed, "EntityId"].tolist(),
+        "outcome_mismatches": mismatches,
         "has_raw_score": "raw_score" in data,
         "base_values": sorted(data["base"].unique().tolist()),
         "team_outcomes": team["outcome"].value_counts().to_dict(),

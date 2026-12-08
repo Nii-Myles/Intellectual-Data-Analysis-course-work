@@ -7,6 +7,7 @@ import pytest
 
 from src import charts, task1
 from src.common import select
+from src.data_loader import DataFileError, read_parquet
 
 
 def card(i, created, verdict="False Positive", severity="Средняя", rule="r1",
@@ -117,3 +118,19 @@ def test_hourly_profile_counts_quiet_days_as_zero():
     assert table.loc[9, "weekday_median"] == 1.0  # (2 + 0) / 2
     assert table.loc[9, "weekend_median"] == 1.0
     assert table.loc[3, "weekday_median"] == 0.0
+
+
+def test_invalid_creation_time_is_not_counted_as_unassigned():
+    bad = card(2, "2025-01-06 10:00", response_s=30)
+    bad["Создан"] = pd.NaT
+    k = task1.kpis(frame(card(1, "2025-01-06 10:00"), bad))
+    assert k["bad_created"] == 1 and k["unassigned"] == 1 and k["sla_eligible"] == 0
+
+
+def test_missing_column_is_named_in_the_error(tmp_path, monkeypatch):
+    path = tmp_path / "cards.parquet"
+    pd.DataFrame({"EntityId": [1]}).to_parquet(path)
+    monkeypatch.setenv("SOC_PATH_INCIDENTS", str(path))
+    with pytest.raises(DataFileError, match="Критичность"):
+        read_parquet("incidents", ["EntityId", "Критичность"])
+    assert list(read_parquet("incidents", ["EntityId", "x"], optional=("x",))) == ["EntityId"]
