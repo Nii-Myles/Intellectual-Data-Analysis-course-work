@@ -159,7 +159,7 @@ else:
               "о точности в потоке по ним судить нельзя.")
     _passed = _limit + " " + t3_audit if _AUDIT["passed"] else _limit
     _warning = "" if _AUDIT["passed"] else "<|{t3_audit}|text|class_name=warning|>"
-    chart = lambda name: f"<|chart|figure={{{name}}}|height={charts.PAGE3_HEIGHT}px|>"
+    chart = lambda name: f"<|chart|figure={{{name}}}|height=35vh|>"
 
     page = Markdown(
         f"""

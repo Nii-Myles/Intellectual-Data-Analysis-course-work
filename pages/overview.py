@@ -89,7 +89,7 @@ else:
     t1_verdict_lov = task1.VERDICT_GROUPS
     globals().update(build_view(_FRAME))
 
-    chart = lambda name: f"<|chart|figure={{{name}}}|height={charts.PAGE1_HEIGHT}px|>"
+    chart = lambda name: f"<|chart|figure={{{name}}}|height=calc((100dvh - 220px) / 2)|>"
     page = Markdown(
         f"""
 <|layout|columns=490px auto 1fr 1fr auto|class_name=filters|

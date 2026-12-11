@@ -117,7 +117,7 @@ else:
     t2_category_lov = sorted(_FRAME["category"].unique().tolist())
     globals().update(build_view(_FRAME))
 
-    chart = lambda name, height=charts.PAGE2_HEIGHT: f"<|chart|figure={{{name}}}|height={height}px|>"
+    chart = lambda name, height="calc((100dvh - 280px) / 2)": f"<|chart|figure={{{name}}}|height={height}|>"
     page = Markdown(
         f"""
 <|layout|columns=490px auto 1fr 1fr auto|class_name=filters|
@@ -173,7 +173,7 @@ else:
 <|{{t2_cost}}|slider|min=1|max=30|step=1|on_change=t2_apply|change_delay=250|>
 |>
 
-{chart("t2_fig_cost", charts.COST_HEIGHT)}
+{chart("t2_fig_cost", "calc((100dvh - 280px) / 2 - 45px)")}
 |>
 
 <|part|class_name=sheet-card table-card|
