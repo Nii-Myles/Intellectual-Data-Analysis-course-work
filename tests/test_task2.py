@@ -140,4 +140,4 @@ def test_calibration_bins_and_risk_bands():
 def test_threshold_chart_keeps_queue_share_without_incidents():
     curve = task2.threshold_curve(frame([0.9, 0.1], [0, 0]))
     figure = charts.threshold_tradeoff(curve, 0.18, 0.18)
-    assert [trace.name for trace in figure.data] == ["Доля карточек в приоритетной очереди"]
+    assert [trace.name for trace in figure.data] == ["Доля карточек в очереди"]

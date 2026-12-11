@@ -10,6 +10,10 @@
 | **Инференс модели** | пропущенные инциденты, польза приоритизации, слабые категории, влияние порога, стоимость ошибок |
 | **SHAP · команда 9** | разбор всех 8 карточек, важность признаков, проверка объяснений исходными данными |
 
+Каждая страница помещается на один экран 1920×950 без прокрутки: фильтры, показатели, один главный вывод,
+одна строка ограничений и графики. На экранах меньше появится вертикальная прокрутка. Пояснения к каждому
+графику — в [заметках докладчика](reports/presentation.md).
+
 ## Запуск (Windows PowerShell, из корня проекта)
 
 Нужен Python 3.12.
@@ -35,7 +39,7 @@ Linux / macOS: `python3.12 -m venv .venv && source .venv/bin/activate`, дале
 ```powershell
 python -m scripts.build_reports        # пересоздать отчёты в reports/
 python -m pip install -r requirements-dev.txt
-python -m scripts.browser_check       
+python -m scripts.browser_check        # фильтры, числа и «всё на одном экране» (нужен Microsoft Edge)
 ```
 
 Тесты запускаются на GitHub (Windows, Linux, macOS) при каждой отправке — см. `.github/workflows/tests.yml`.
@@ -75,7 +79,7 @@ python -m scripts.browser_check
 - [Задание 1. Карточки SOC](reports/task1.md)
 - [Задание 2. Инференс модели](reports/task2.md)
 - [Задание 3. SHAP](reports/task3.md)
-- [Сценарий защиты](reports/presentation.md)
+- [Сценарий защиты и заметки докладчика](reports/presentation.md)
 
 ## Скриншоты
 

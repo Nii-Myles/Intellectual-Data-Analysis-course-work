@@ -34,6 +34,8 @@ def main() -> None:
         host="127.0.0.1",
         port=int(os.environ.get("SOC_PORT", "5011")),
         dark_mode=False,
+        margin="0.4rem",
+        watermark="",
         use_reloader=False,
         time_zone="Europe/Moscow",
         run_browser=os.environ.get("SOC_NO_BROWSER") != "1",

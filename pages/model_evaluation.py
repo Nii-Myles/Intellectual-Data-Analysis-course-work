@@ -3,7 +3,7 @@
 import pandas as pd
 from taipy.gui import Markdown
 
-from pages import date_bounds, error_page, explain, is_complete_range, parse_range
+from pages import date_bounds, error_page, is_complete_range, parse_range
 from src import charts, task2
 from src.common import NO_DATA, num, ordered_severities, pct, select
 from src.data_loader import DataFileError
@@ -12,74 +12,39 @@ TITLE = "Инференс модели"
 DEFAULT = task2.DEFAULT_THRESHOLD
 
 
-def _finding_confusion(m) -> str:
+def _headline(m, curve) -> str:
+    """The one result of the page; it follows the filters and the threshold."""
     if not m["positives"]:
-        return f"**Вывод.** {NO_DATA}: в выборке нет реальных инцидентов."
-    return (f"**Вывод.** Из {num(m['positives'])} реальных инцидентов модель пропустила "
-            f"**{num(m['fn'])} ({pct(m['fnr'])})**. Из {num(m['prioritized'])} выделенных ею карточек "
-            f"ложных — {num(m['fp'])} ({pct(m['false_among_prioritized'])}). Автоматически закрывать "
-            "невыделенные карточки нельзя.")
+        return f"{NO_DATA}: в выборке нет реальных инцидентов."
+    return (f"Модель пропускает **{num(m['fn'])} из {num(m['positives'])}** инцидентов "
+            f"(**{pct(m['fnr'])}**, 95 % интервал {pct(m['fnr_low'])} – {pct(m['fnr_high'])}); "
+            f"первые 25 % очереди содержат {pct(task2.gain_at(curve, 0.25))}: помогает сортировать, "
+            "закрывать алерты по ней нельзя.")
 
 
-def _finding_gains(curve) -> str:
-    if curve.empty:
-        return f"**Вывод.** {NO_DATA}."
-    found = task2.gain_at(curve, 0.25)
-    return (f"**Вывод.** Среди размеченных карточек первые 25 % очереди по оценке модели содержат "
-            f"{pct(found)} подтверждённых инцидентов против 25 % при случайном порядке. Кривая не зависит от порога: она использует только порядок "
-            "оценок.")
+def _limitation(m, total: int) -> str:
+    return (f"Оценка — не откалиброванная вероятность; пороги подбираются на прошлых данных. Без метки: "
+            f"{num(total - m['n'])} из {num(total)} оценок. Категории с < "
+            f"{task2.MIN_CATEGORY_POSITIVES} инцидентами не показаны.")
 
 
-def _finding_categories(table, label: str) -> str:
-    shown = table[table["enough"]]
-    if shown.empty:
-        return f"**Вывод.** Нет групп с ≥ {task2.MIN_CATEGORY_POSITIVES} реальными инцидентами."
-    first = shown.iloc[0]
-    return (f"**Вывод.** Слабее всего — «{shown.index[0]}»: пропущено {num(first['fn'])} из "
-            f"{num(first['positives'])} ({pct(first['fnr'])}). Ошибки распределены по {label} "
-            f"неравномерно: от {pct(shown['fnr'].min())} до {pct(shown['fnr'].max())}.")
-
-
-def _finding_threshold(current, default, threshold) -> str:
-    if not current["n"]:
-        return f"**Вывод.** {NO_DATA}."
-    if not current["positives"]:
-        return (f"**Вывод.** Реальных инцидентов в выборке нет, доля пропусков не определена. В очереди "
-                f"при пороге {num(threshold, 2)} — {pct(current['prioritized_share'])} размеченных карточек.")
-    text = (f"**Вывод.** Порог {num(threshold, 2)}: пропуск {pct(current['fnr'])}, в приоритетной "
-            f"очереди {pct(current['prioritized_share'])} размеченных карточек.")
-    if round(threshold, 2) != DEFAULT:
-        text += (f" Относительно {num(DEFAULT, 2)}: пропущенных {current['fn'] - default['fn']:+d}, "
-                 f"выделенных {current['prioritized'] - default['prioritized']:+d}.")
-    return text + " Это ретроспективный расчёт, а не доказательство оптимального порога."
-
-
-def _finding_cost(m_default, m_best, best, cost_ratio) -> str:
-    if not m_default["positives"]:
-        return f"**Вывод.** {NO_DATA}."
-    t = float(best["threshold"])
-    cost_default = cost_ratio * m_default["fn"] + m_default["fp"]
-    if round(t, 2) == DEFAULT:
-        return f"**Вывод.** При таком соотношении исходный порог {num(DEFAULT, 2)} самый дешёвый."
-    text = (f"**Вывод.** Дешевле всего порог {num(t, 2)}: стоимость {num(best['cost'])} против "
-            f"{num(cost_default)} при {num(DEFAULT, 2)}; пропущенных {m_best['fn'] - m_default['fn']:+d}, "
-            f"ложных в очереди {m_best['fp'] - m_default['fp']:+d}.")
-    even = task2.break_even(m_default, m_best)
-    if even == even:  # not NaN
-        text += f" Эти два порога стоят одинаково, когда пропуск = {num(even, 1)} ложных тревог."
-    return text + " Соотношение стоимости — предположение, его должен задать SOC."
-
-
-def _band_table(data):
-    bands = task2.risk_bands(data)
+def _band_table(bands) -> pd.DataFrame:
     return pd.DataFrame({
-        "Уровень риска модели": [str(int(level)) for level in bands.index],
-        "Оценка от": [num(v, 2) for v in bands["low"]],
-        "до": [num(v, 2) for v in bands["high"]],
+        "Уровень": [str(int(level)) for level in bands.index],
+        "Оценка": [f"{num(low, 2)} – {num(high, 2)}" for low, high in zip(bands["low"], bands["high"])],
         "Карточек": [num(v) for v in bands["n"]],
-        "Реальных инцидентов": [num(v) for v in bands["incidents"]],
-        "Доля всех инцидентов": [pct(v) for v in bands["share_of_incidents"]],
+        "Инцидентов": [num(v) for v in bands["incidents"]],
+        "Доля инц.": [pct(v) for v in bands["share_of_incidents"]],
     })
+
+
+def _band_note(bands, threshold: float) -> str:
+    if not len(bands) or not bands["incidents"].sum():
+        return f"{NO_DATA}."
+    inside = bands[(bands["low"] <= threshold) & (threshold <= bands["high"])]
+    where = f"Порог {num(threshold, 2)} лежит внутри уровня {int(inside.index[0])}. " if len(inside) else ""
+    return (f"{where}В нижнем уровне {pct(bands.iloc[0]['share_of_incidents'])} всех инцидентов: "
+            "«низкий риск» не значит «инцидентов нет».")
 
 
 def build_view(frame, start=None, end=None, severities=(), categories=(),
@@ -87,22 +52,12 @@ def build_view(frame, start=None, end=None, severities=(), categories=(),
     data = select(frame, start, end, severity=list(severities), category=list(categories))
     threshold = round(float(threshold), 2)
     m = task2.metrics(data, threshold)
-    m_default = task2.metrics(data, DEFAULT)
     curve = task2.gains(data)
-    by_category = task2.category_errors(data, threshold)
-    small = by_category[~by_category["enough"]].reset_index()
-    small = small.rename(columns={"category": "Категория", "positives": "Инцидентов",
-                                  "fn": "Пропущено", "fnr": "FNR"})
-    small["FNR"] = small["FNR"].map(pct)
     costs = task2.cost_curve(data, cost_ratio)
     best = task2.cheapest(costs) if m["positives"] else None
-    m_best = task2.metrics(data, float(best["threshold"])) if best is not None else m_default
+    bands = task2.risk_bands(data)
     return {
         "t2_cost_label": num(cost_ratio),
-        "t2_fig_cost": (charts.error_cost(costs, best, threshold, DEFAULT, cost_ratio)
-                        if best is not None else charts.empty("Стоимость ошибок")),
-        "t2_say_cost": _finding_cost(m_default, m_best, best, cost_ratio),
-        "t2_bands": _band_table(data),
         "t2_fnr": pct(m["fnr"]),
         "t2_fn": f"{num(m['fn'])} из {num(m['positives'])}",
         "t2_recall": pct(m["recall"]),
@@ -110,24 +65,16 @@ def build_view(frame, start=None, end=None, severities=(), categories=(),
         "t2_queue": pct(m["prioritized_share"]),
         "t2_agreement": pct(m["agreement"]),
         "t2_threshold_label": num(threshold, 2),
-        "t2_scope": (
-            f"Оценено {num(m['n'])} размеченных карточек ({num(m['positives'])} реальных инцидентов); "
-            f"всего оценок в выборке {num(len(data))}, исключено без метки 0/1 "
-            f"{num(len(data) - m['n'])}. Порог применяется к оценке инцидента, а не к вероятности "
-            "ложной тревоги; это не откалиброванная вероятность (см. отчёт). 95 % интервал доли "
-            f"пропусков: {pct(m['fnr_low'])} – {pct(m['fnr_high'])}. FPR (доля ложных тревог, выделенных "
-            f"моделью): {pct(m['fpr'])}."
-        ),
+        "t2_headline": _headline(m, curve),
+        "t2_limit": _limitation(m, len(data)),
         "t2_fig_confusion": charts.confusion(m, threshold),
         "t2_fig_gains": charts.gains(curve),
-        "t2_fig_categories": charts.category_misses(by_category),
+        "t2_fig_categories": charts.category_misses(task2.category_errors(data, threshold)),
         "t2_fig_threshold": charts.threshold_tradeoff(
             task2.threshold_curve(data, threshold), threshold, DEFAULT),
-        "t2_small": small[["Категория", "Инцидентов", "Пропущено", "FNR"]],
-        "t2_say_confusion": _finding_confusion(m),
-        "t2_say_gains": _finding_gains(curve),
-        "t2_say_categories": _finding_categories(by_category, "категориям"),
-        "t2_say_threshold": _finding_threshold(m, m_default, threshold),
+        "t2_fig_cost": charts.error_cost(costs, best, threshold, DEFAULT, cost_ratio),
+        "t2_bands": _band_table(bands),
+        "t2_band_note": _band_note(bands, threshold),
     }
 
 
@@ -170,14 +117,10 @@ else:
     t2_category_lov = sorted(_FRAME["category"].unique().tolist())
     globals().update(build_view(_FRAME))
 
+    chart = lambda name, height=charts.PAGE2_HEIGHT: f"<|chart|figure={{{name}}}|height={height}px|>"
     page = Markdown(
         f"""
-## {TITLE}
-
-Можно ли доверять модели **{task2.MODEL_VERSION}** при разборе очереди? Главный риск — пропущенный
-реальный инцидент. «Реальный инцидент» — вердикт аналитика «Решён», «ложная тревога» — False Positive.
-
-<|layout|columns=2 auto 1 1 auto|class_name=filters|
+<|layout|columns=490px auto 1fr 1fr auto|class_name=filters|
 <|{{t2_dates}}|date_range|label_start=Оценены с|label_end=по|format=dd.MM.yyyy|min={{t2_min}}|max={{t2_max}}|>
 
 <|Применить период|button|on_action=t2_apply|>
@@ -189,9 +132,13 @@ else:
 <|Сбросить|button|on_action=t2_reset|>
 |>
 
-Порог оценки инцидента: **<|{{t2_threshold_label}}|text|raw|>** (исходный 0,18)
+<|layout|columns=330px 1fr|class_name=slider-row|
+<|part|
+Порог модели {task2.MODEL_VERSION}: **<|{{t2_threshold_label}}|text|raw|>**
+|>
 
-<|{{t2_threshold}}|slider|min=0|max=1|step=0.01|on_change=t2_apply|change_delay=250|class_name=wide-slider|>
+<|{{t2_threshold}}|slider|min=0|max=1|step=0.01|on_change=t2_apply|change_delay=250|>
+|>
 
 <|layout|columns=1 1 1 1 1 1|class_name=kpis|
 {_kpi("Пропущено инцидентов (FNR)", "t2_fnr", "danger")}
@@ -202,63 +149,40 @@ else:
 {_kpi("Согласие с SOC", "t2_agreement")}
 |>
 
-<|{{t2_scope}}|text|class_name=scope|>
+<|{{t2_headline}}|text|mode=md|class_name=headline|>
 
-<|part|class_name=panel|
-<|chart|figure={{t2_fig_confusion}}|height=430px|>
-""" + explain(
-            "Четыре исхода: строки — решение аналитика, столбцы — решение модели при выбранном пороге.",
-            "Матрица 2×2 делает опасные пропуски видимыми; общая «точность» их скрыла бы, потому что "
-            "инцидентов мало.",
-            "t2_say_confusion") + """
+<|{{t2_limit}}|text|class_name=limit|>
+
+<|layout|columns=1 1 1|class_name=charts|
+{chart("t2_fig_confusion")}
+
+{chart("t2_fig_gains")}
+
+{chart("t2_fig_categories")}
 |>
 
-<|part|class_name=panel|
-<|chart|figure={t2_fig_gains}|height=430px|>
-""" + explain(
-            "Какую часть инцидентов можно найти, разбирая карточки по убыванию оценки модели.",
-            "Кривая накопленного охвата прямо отвечает на вопрос о приоритизации и сравнивает модель "
-            "со случайным порядком.",
-            "t2_say_gains") + """
+<|layout|columns=1 1 1|class_name=charts|
+{chart("t2_fig_threshold")}
+
+<|part|class_name=sheet-card|
+<|layout|columns=300px 1fr|class_name=slider-row|
+<|part|
+Пропуск = **<|{{t2_cost_label}}|text|raw|>** ложных тревог (допущение)
 |>
 
-<|part|class_name=panel|
-<|chart|figure={t2_fig_categories}|height=430px|>
-""" + explain(
-            "Долю пропущенных инцидентов в каждой категории IRP с числом пропусков и инцидентов.",
-            "Отсортированные полосы выявляют слабые зоны; усы 95 % интервала (Уилсона) "
-            "показывают, насколько можно верить доле при малой выборке.",
-            "t2_say_categories") + """
-Категории с менее чем 20 инцидентами (выводы по ним ненадёжны):
-
-<|{t2_small}|table|show_all|>
+<|{{t2_cost}}|slider|min=1|max=30|step=1|on_change=t2_apply|change_delay=250|>
 |>
 
-<|part|class_name=panel|
-<|chart|figure={t2_fig_threshold}|height=430px|>
-""" + explain(
-            "Долю пропусков и размер приоритетной очереди при всех порогах для выбранных фильтров.",
-            "Две линии на общей шкале 0–100 % показывают компромисс: меньше порог — меньше пропусков, "
-            "но больше карточек на разбор. Остальная очередь не «сэкономлена»: её тоже нужно проверять.",
-            "t2_say_threshold") + """
-**Уровни риска самой модели** (таблица: нужны точные границы). Если порог лежит внутри нижнего уровня,
-подпись «низкий риск» не означает, что инцидентов там нет.
-
-<|{t2_bands}|table|show_all|>
+{chart("t2_fig_cost", charts.COST_HEIGHT)}
 |>
 
-<|part|class_name=panel|
-Сколько ложных тревог стоит один пропущенный инцидент: **<|{t2_cost_label}|text|raw|>**
+<|part|class_name=sheet-card table-card|
+**Уровень риска модели** и фактические инциденты
 
-<|{t2_cost}|slider|min=1|max=30|step=1|on_change=t2_apply|change_delay=250|class_name=wide-slider|>
+<|{{t2_bands}}|table|show_all|size=small|class_name=compact-table|>
 
-<|chart|figure={t2_fig_cost}|height=430px|>
-""" + explain(
-            "Суммарную стоимость ошибок при каждом пороге: пропуски × выбранный вес + ложные карточки "
-            "в очереди.",
-            "Одна кривая с минимумом прямо показывает самый дешёвый порог и насколько от него отличается "
-            "текущий.",
-            "t2_say_cost") + """
+<|{{t2_band_note}}|text|class_name=limit|>
+|>
 |>
 """
     )

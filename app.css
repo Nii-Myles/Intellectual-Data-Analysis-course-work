@@ -9,25 +9,39 @@
 .kpi p { margin: 0; }
 .kpi-value { color: #191919; font-size: 1.6rem; font-weight: 700; }
 .kpi.danger { border: 2px solid #dc3c3d; }
-.panel {
-  background: #ffffff;
-  border: 1px solid rgba(11, 11, 11, 0.1);
-  border-radius: 8px;
-  padding: 1rem 1.2rem;
-  margin: 1rem 0;
-}
-.scope { display: block; color: #666666; font-size: 0.85rem; margin: 0.5rem 0; }
-.finding {
-  border-left: 4px solid #257de0;
-  background: #f3f8fe;
-  padding: 0.2rem 0.9rem;
-}
 .warning {
   display: block;
   border-left: 4px solid #f2a600;
   background: #fff8e8;
   padding: 0.6rem 0.9rem;
-  margin-top: 0.8rem;
+  margin: 4px 0;
 }
-.filters { align-items: center; }
-.wide-slider { width: 100% !important; max-width: 46rem; }
+/* One sheet per page: full width, tight rows. */
+.MuiContainer-root { max-width: 100% !important; padding-left: 8px !important; padding-right: 8px !important; }
+.MuiTabs-root, .MuiTab-root { min-height: 36px !important; }
+.MuiTab-root { padding-top: 6px !important; padding-bottom: 6px !important; }
+.filters { align-items: center; margin: 4px 0 !important; }
+.filters .MuiFormControl-root { margin-top: 4px !important; margin-bottom: 0 !important; }
+.filters .MuiInputBase-root { min-height: 40px; height: 40px; flex-wrap: nowrap; overflow: hidden; }
+.filters .MuiSelect-select { flex-wrap: nowrap !important; overflow: hidden; }
+.filters .MuiSelect-select > .MuiBox-root { flex-wrap: nowrap !important; overflow: hidden; }
+.filters .MuiInputBase-input { padding-top: 8px !important; padding-bottom: 8px !important; }
+.filters .MuiChip-root { height: 22px; font-size: 0.75rem; margin: 0 !important; }
+.filters .MuiChip-label { padding: 0 6px; }
+.kpis { margin: 0 !important; gap: 8px !important; }
+.kpis .kpi { padding: 2px 10px; line-height: 1.25; }
+.kpis .kpi-value { display: block; font-size: 1.25rem; }
+.headline { display: block; margin: 4px 0 0; font-size: 1.05rem; }
+.headline p { margin: 0; }
+.limit { display: block; color: #666666; font-size: 0.8rem; margin: 0 0 4px; }
+.charts { gap: 8px !important; margin: 0 0 8px !important; }
+.slider-row { align-items: center; gap: 8px !important; margin: 0 !important; min-height: 0 !important; line-height: 1.2; }
+.slider-row p { margin: 0; }
+.slider-row .taipy-slider { height: 30px; display: flex; align-items: center; margin: 0 12px !important; width: calc(100% - 24px) !important; }
+.slider-row .MuiSlider-root { display: block; padding: 8px 0 !important; }
+.sheet-card { background: #ffffff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+.sheet-card .slider-row { padding: 2px 10px 0; font-size: 0.85rem; }
+.table-card { padding: 6px 10px; }
+.table-card p { margin: 2px 0; }
+.compact-table, .compact-table .MuiPaper-root { margin: 0 !important; box-shadow: none !important; }
+.compact-table .MuiTableCell-root { padding: 3px 8px !important; font-size: 0.8rem !important; line-height: 1.3 !important; }

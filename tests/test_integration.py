@@ -54,11 +54,12 @@ def test_pages_build_with_real_data():
     assert empty["t1_total"] == "0" and empty["t1_sla"] == "Нет данных"
     assert model_evaluation.build_view(task2.load(), threshold=0.5)["t2_threshold_label"] == "0,50"
     for label in shap_explanation.t3_card_lov:
-        assert shap_explanation.card_view(int(label.split()[0]))["t3_fig_waterfall"].data
-    assert len(shap_explanation.t3_case_lov) == 8
-    for label in shap_explanation.t3_case_lov:
-        view = shap_explanation.case_view(label)
-        assert len(view["t3_evidence"]) == 8 and "Что проверить" in view["t3_review"]
+        view = shap_explanation.card_view(int(label.split()[0]))
+        assert view["t3_fig_waterfall"].data
+    assert len(shap_explanation.t3_card_lov) == 8
+    for label in shap_explanation.t3_card_lov:
+        view = shap_explanation.card_view(int(label.split()[0]))
+        assert len(view["t3_evidence"]) == 8 and view["t3_verdict"].startswith("**")
 
 
 def test_reviewed_card_numbers_have_not_changed():

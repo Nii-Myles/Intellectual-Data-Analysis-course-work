@@ -35,11 +35,3 @@ def is_complete_range(value) -> bool:
 def error_page(title: str, message: str) -> str:
     safe = message.replace("|", "/").replace("{", "(").replace("}", ")")
     return f"\n## {title}\n\n**Данные не загружены.** {safe}\n\nСм. data/README.md.\n"
-
-
-def explain(shows: str, why: str, finding_variable: str) -> str:
-    """The three captions required under every chart."""
-    return (
-        f"\n**Что показывает.** {shows}\n\n**Почему этот график.** {why}\n\n"
-        f"<|{{{finding_variable}}}|text|mode=md|class_name=finding|>\n"
-    )

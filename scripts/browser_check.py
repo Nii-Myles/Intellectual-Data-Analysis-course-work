@@ -78,6 +78,22 @@ def plot_text(page, index: int) -> str:
     return page.locator(".js-plotly-plot").nth(index).inner_text()
 
 
+def check_fits(page, name: str) -> None:
+    """The whole page is on one screen: no page scroll and no inner scrollbars."""
+    time.sleep(1)
+    size = page.evaluate("""() => {
+        const d = document.scrollingElement;
+        const inner = [...document.querySelectorAll("main *, .MuiContainer-root *")].filter(e => {
+            const s = getComputedStyle(e);
+            return /(auto|scroll)/.test(s.overflowY + s.overflowX) && e.offsetParent &&
+                   (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2);
+        }).map(e => String(e.className).slice(0, 60));
+        return {w: d.scrollWidth, h: d.scrollHeight, vw: innerWidth, vh: innerHeight, inner};
+    }""")
+    check(f"{name}: fits {size['vw']}x{size['vh']}",
+          size["w"] <= size["vw"] and size["h"] <= size["vh"] and not size["inner"], str(size))
+
+
 def open_page(page, tab: str, plots: int) -> None:
     page.get_by_role("tab", name=tab).click()
     page.wait_for_function(
@@ -93,7 +109,8 @@ def run(page) -> None:
 
     # ---- page 1
     check("p1: 5 charts", page.locator(".js-plotly-plot").count() == 5)
-    check("p1: hourly chart drawn", "Когда поступают карточки" in plot_text(page, 1))
+    check("p1: hourly chart drawn", "Когда приходят карточки" in plot_text(page, 1))
+    check_fits(page, "p1")
     check("p1: total cards", digits(kpi(page, 0)) == str(want["total"]), kpi(page, 0))
     page.screenshot(path=str(SHOTS / "task1_soc_cards.png"), full_page=True)
 
@@ -126,6 +143,7 @@ def run(page) -> None:
     # ---- page 2
     open_page(page, "Инференс модели", 4)
     wanted = f"{want['fn_default']}{want['positives']}"
+    check_fits(page, "p2")
     check("p2: missed incidents at 0.18", digits(kpi(page, 1)) == wanted, kpi(page, 1))
     page.screenshot(path=str(SHOTS / "task2_model.png"), full_page=True)
     gains_before = plot_text(page, 1)
@@ -154,6 +172,7 @@ def run(page) -> None:
     page.get_by_role("button", name="Сбросить").click()
     wait_kpi(page, 1, wanted)
 
+    time.sleep(3)  # charts redraw after the KPIs
     check("p2: 5 charts", page.locator(".js-plotly-plot").count() == 5)
     check("p2: cheapest threshold at k=10", "дешевле всего: 0,25" in plot_text(page, 4))
     check("p2: risk bands table", "Уровень риска модели" in page.locator("body").inner_text())
@@ -169,30 +188,38 @@ def run(page) -> None:
     # ---- page 3
     open_page(page, "SHAP · команда 9", 3)
     body = page.locator("body")
+    check_fits(page, "p3")
+    page.locator(".taipy-selector").filter(has_text="Карточка команды 9").get_by_role("combobox").click()
+    options = " ".join(page.get_by_role("option").all_inner_texts())
+    page.keyboard.press("Escape")
     check("p3: eight cards listed", all(
-        str(i) in body.inner_text() for i in
-        (522884, 520015, 526940, 521241, 523455, 524095, 528237, 519646)))
+        str(i) in options for i in
+        (522884, 520015, 526940, 521241, 523455, 524095, 528237, 519646)), options)
     check("p3: default card is FN 520015", "520015" in plot_text(page, 0))
+    check("p3: audit mark shown", "SHAP проверен" in body.inner_text())
     page.screenshot(path=str(SHOTS / "task3_shap.png"), full_page=True)
-    choose(page, "Карточка команды 9", "524095 · TN")
-    time.sleep(3)
-    check("p3: card selector updates waterfall", "524095" in plot_text(page, 0))
-    page.get_by_role("button", name="528237 · TP").click()
-    time.sleep(4)
-    check("p3: case toggle updates review", "частично подтверждается исходными данными" in body.inner_text())
-    check("p3: case toggle links waterfall", "528237" in plot_text(page, 0))
-    page.get_by_role("button", name="524095 · TN").click()
-    time.sleep(4)
-    check("p3: review for a remaining card", "vctip.exe" in body.inner_text())
-    page.get_by_role("button", name="523455 · TN").click()
-    time.sleep(4)
-    shown = body.inner_text()
+
+    def pick(card: str) -> str:
+        choose(page, "Карточка команды 9", card)
+        time.sleep(4)
+        return body.inner_text()
+
+    shown = pick("528237 · TP — инцидент найден")
+    check("p3: card selector updates waterfall", "528237" in plot_text(page, 0))
+    check("p3: card selector updates verdict", "частично подтверждается исходными данными" in shown)
+    check("p3: verdict of a remaining card", "vctip.exe" in pick("524095 · TN — тревоги нет, верно"))
+    shown = pick("523455 · TN — тревоги нет, верно")
     check("p3: registry name is masked",
           "параметр (<имя>)" in shown and not re.search(r"параметр \((?!<имя>)", shown))
+    # Long card values must not push any card off the screen.
+    for card in ("521241 · FP — ложная тревога", "519646 · TP — инцидент найден",
+                 "526940 · FP — ложная тревога", "522884 · FN — инцидент пропущен"):
+        pick(card)
+        check_fits(page, f"p3 card {card.split()[0]}")
     page.get_by_text("Сравнить со всеми 320").click()
     time.sleep(3)
     check("p3: comparison adds 320 series", "320 карточек" in plot_text(page, 1))
-    choose(page, "Группа исхода", "FN")
+    choose(page, "Группа исхода (правый график)", "FN")
     time.sleep(3)
     legend = plot_text(page, 2)
     check("p3: outcome filter", "FN" in legend and "TP:" not in legend)
@@ -200,7 +227,6 @@ def run(page) -> None:
     time.sleep(4)
     check("p3: reset", "520015" in plot_text(page, 0) and "320 карточек" not in plot_text(page, 1)
           and "TP:" in plot_text(page, 2))
-
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -221,7 +247,7 @@ def main() -> int:
                     time.sleep(1)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge", headless=True)
-                page = browser.new_page(viewport={"width": 1400, "height": 900})
+                page = browser.new_page(viewport={"width": 1920, "height": 950})
                 problems: list[str] = []
                 page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: problems.append(str(e)))

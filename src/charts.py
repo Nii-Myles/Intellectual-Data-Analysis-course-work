@@ -15,8 +15,8 @@ AQUA, VIOLET, INK, MUTED, GRID = "#00b894", "#6a4ce2", "#191919", "#666666", "#e
 VERDICT_COLORS = {task1.REAL: RED, task1.FALSE_ALARM: BLUE, task1.OTHER: YELLOW, task1.UNKNOWN: GRAY}
 OUTCOME_COLORS = {"TP": BLUE, "TN": AQUA, "FP": YELLOW, "FN": RED}
 OUTCOME_NAMES = {
-    "TP": "TP: инцидент найден", "TN": "TN: тревоги нет, верно",
-    "FP": "FP: ложная тревога", "FN": "FN: инцидент пропущен",
+    "TP": "TP: найден", "TN": "TN: верно",
+    "FP": "FP: ложная", "FN": "FN: пропущен",
 }
 
 
@@ -45,6 +45,23 @@ def empty(title: str, height: int = 420) -> go.Figure:
     return _layout(figure, title, height)
 
 
+# Chart heights that put each page on one 1920x950 screen; the page markup uses the same constants.
+PAGE1_HEIGHT = 345
+PAGE2_HEIGHT = 305
+COST_HEIGHT = 275  # the cost chart shares its cell with its slider
+PAGE3_HEIGHT = 430
+
+
+def _compact(figure: go.Figure, height: int, legend: bool = False) -> go.Figure:
+    """One-sheet style: short title on top, legend under it, no spare margins."""
+    figure.update_layout(
+        height=height, margin=dict(l=8, r=8, t=72 if legend else 34, b=6),
+        title=dict(x=0.01, xref="container", y=0.98, yanchor="top", font=dict(size=15)),
+        font=dict(size=12),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, xanchor="left", font=dict(size=11)))
+    return figure
+
+
 def _shorten(label: str, width: int = 48) -> str:
     return label if len(label) <= width else label[: width - 1] + "…"
 
@@ -52,9 +69,9 @@ def _shorten(label: str, width: int = 48) -> str:
 # ------------------------------------------------------------------ task 1
 
 def weekly_load(table: pd.DataFrame) -> go.Figure:
-    title = "Как меняется нагрузка SOC? Карточек в неделю (МСК)"
+    title = "Как меняется нагрузка? Карточек в неделю"
     if table.empty or not table["total"].sum():
-        return empty(title)
+        return _compact(empty(title), PAGE1_HEIGHT)
     weeks = [d.strftime("%Y-%m-%d") for d in table.index]
     labels = [
         f"Неделя с {d:%d.%m.%Y}" + (" (неполная)" if partial else "")
@@ -69,38 +86,43 @@ def weekly_load(table: pd.DataFrame) -> go.Figure:
             hovertemplate="%{customdata[0]}<br>" + group
             + ": %{y}<br>Всего за неделю: %{customdata[1]}<extra></extra>",
         )
-    for week, partial, total in zip(weeks, table["partial"], table["total"]):
-        if partial and total:
-            figure.add_annotation(x=week, y=int(total), text="неполная", showarrow=True,
-                                  ax=0, ay=-22, font=dict(size=11, color=MUTED))
-    figure.update_yaxes(title="Карточек", rangemode="tozero")
-    return _layout(figure, title, barmode="stack", bargap=0.15)
+    peak = table["total"].idxmax()
+    figure.add_annotation(x=peak.strftime("%Y-%m-%d"), y=int(table.loc[peak, "total"]),
+                          text=f"пик: {num(table.loc[peak, 'total'])}", showarrow=False,
+                          xanchor="left", xshift=5, font=dict(size=12))
+    figure.update_yaxes(rangemode="tozero")
+    return _compact(_layout(figure, title, barmode="stack", bargap=0.15), PAGE1_HEIGHT, legend=True)
 
 
 def hourly_load(table: pd.DataFrame, sizes: dict) -> go.Figure:
-    title = "Когда поступают карточки? Карточек в час за один день (МСК)"
+    title = "Когда приходят карточки? В час, МСК"
     if not table[["weekday_p90", "weekend_p90"]].fillna(0).to_numpy().sum():
-        return empty(title)
+        return _compact(empty(title), PAGE1_HEIGHT)
     hours = [f"{h:02d}" for h in table.index]
     figure = go.Figure()
     for column, name, color, dash in [
-        ("weekday_median", f"Будни: типичный день (n={sizes['weekday']})", BLUE, "solid"),
-        ("weekday_p90", "Будни: загруженный день (90-й перцентиль)", BLUE, "dot"),
-        ("weekend_median", f"Выходные: типичный день (n={sizes['weekend']})", YELLOW, "solid"),
+        ("weekday_median", "Будни (медиана)", BLUE, "solid"),
+        ("weekday_p90", "Загруженный будний (90 %)", BLUE, "dot"),
+        ("weekend_median", "Выходные (медиана)", YELLOW, "solid"),
     ]:
         figure.add_scatter(
             x=hours, y=[None if pd.isna(v) else float(v) for v in table[column]], name=name,
             mode="lines+markers", line=dict(color=color, width=2, dash=dash), marker=dict(size=6),
             hovertemplate=name.split(" (")[0] + ": %{y:.1f}<extra></extra>")
-    figure.update_xaxes(title="Час создания карточки, МСК")
-    figure.update_yaxes(title="Карточек в час", rangemode="tozero")
-    return _layout(figure, title, hovermode="x unified")
+    for column in ("weekday_median", "weekday_p90"):
+        values = table[column]
+        if values.notna().any() and values.max():
+            figure.add_annotation(x=f"{int(values.idxmax()):02d}", y=float(values.max()),
+                                  text=f"<b>{num(values.max())}</b>", showarrow=False, yshift=11)
+    figure.update_xaxes(dtick=3)
+    figure.update_yaxes(rangemode="tozero")
+    return _compact(_layout(figure, title, hovermode="x unified"), PAGE1_HEIGHT, legend=True)
 
 
 def noisy_rules(table: pd.DataFrame) -> go.Figure:
-    title = "Какие правила создают шум? Топ-10 по числу ложных тревог"
+    title = f"Какие правила шумят? Топ-{len(table) or 5} по ложным тревогам"
     if table.empty:
-        return empty(title, 480)
+        return _compact(empty(title), PAGE1_HEIGHT)
     names = [_shorten(r) for r in table.index]
     figure = go.Figure()
     # False alarms first, so the ranked value starts at the common zero baseline.
@@ -113,15 +135,18 @@ def noisy_rules(table: pd.DataFrame) -> go.Figure:
             hovertemplate="%{customdata[0]}<br>" + group + ": %{x}<br>Всего по правилу: "
             "%{customdata[1]}<br>Доля ложных тревог: %{customdata[2]}<extra></extra>",
         )
+    for name, total, share in zip(names, table["total"], table["false_alarm_share"]):
+        figure.add_annotation(y=name, x=int(total), text=f"{share * 100:.0f} % ложных",
+                              showarrow=False, xanchor="left", xshift=5)
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="Карточек")
-    return _layout(figure, title, 480, barmode="stack")
+    figure.update_xaxes(range=[0, float(table["total"].max()) * 1.24])
+    return _compact(_layout(figure, title, barmode="stack"), PAGE1_HEIGHT, legend=True)
 
 
 def response_boxes(stats: pd.DataFrame) -> go.Figure:
-    title = "Быстрее ли берут в работу критические карточки? Минуты до взятия"
+    title = "Берут ли критические быстрее? Минуты до взятия"
     if stats.empty:
-        return empty(title)
+        return _compact(empty(title), PAGE1_HEIGHT)
     labels = [f"{severity} (n={num(n)})" for severity, n in zip(stats.index, stats["n"])]
     figure = go.Figure(go.Box(
         y=labels, orientation="h", name="25–75 %, усы 10–90 %",
@@ -132,7 +157,7 @@ def response_boxes(stats: pd.DataFrame) -> go.Figure:
     figure.add_scatter(
         y=labels, x=stats["median"].tolist(), mode="markers+text", name="Медиана",
         marker=dict(symbol="line-ns", size=24, line=dict(width=3, color=INK)),
-        text=[num(v, 1) for v in stats["median"]], textposition="top center",
+        text=[num(v, 1) for v in stats["median"]], textposition="middle right",
         customdata=[[num(a, 1), num(b, 1), num(c, 1), num(d, 1)] for a, b, c, d in
                     zip(stats["q1"], stats["median"], stats["q3"], stats["p90"])],
         hovertemplate="%{y}<br>25 %: %{customdata[0]} мин<br>Медиана: %{customdata[1]} мин<br>"
@@ -150,13 +175,13 @@ def response_boxes(stats: pd.DataFrame) -> go.Figure:
         figure.update_xaxes(tickvals=[0.5, 1, 2, 5, 10, 30, 60, 120, 360],
                             ticktext=["0,5", "1", "2", "5", "10", "30", "60", "120", "360"])
     figure.update_yaxes(autorange="reversed")
-    return _layout(figure, title)
+    return _compact(_layout(figure, title), PAGE1_HEIGHT, legend=True)
 
 
 def sla_heatmap(breaches: pd.DataFrame, eligible: pd.DataFrame, rate: pd.DataFrame) -> go.Figure:
-    title = "Когда чаще нарушается SLA взятия в работу? Доля нарушений (МСК)"
+    title = "Когда нарушают SLA взятия? Доля, %"
     if not eligible.to_numpy().sum():
-        return empty(title)
+        return _compact(empty(title), PAGE1_HEIGHT)
     z, text, custom = [], [], []
     for day in range(7):
         z.append([None if pd.isna(v) else round(float(v) * 100, 1) for v in rate.loc[day]])
@@ -178,16 +203,16 @@ def sla_heatmap(breaches: pd.DataFrame, eligible: pd.DataFrame, rate: pd.DataFra
         "<br>Доля: %{z} %<br>%{customdata[2]}<extra></extra>",
     ))
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="Час создания карточки, МСК (в ячейке: %, * при n < 20)")
-    return _layout(figure, title)
+    figure.update_xaxes(title="Час создания, МСК · * меньше 20 карточек")
+    return _compact(_layout(figure, title), PAGE1_HEIGHT)
 
 
 # ------------------------------------------------------------------ task 2
 
 def confusion(metrics: dict, threshold: float) -> go.Figure:
-    title = f"Где модель расходится с аналитиками? Порог {num(threshold, 2)}"
+    title = f"Где модель ошибается? Порог {num(threshold, 2)}"
     if not metrics["n"]:
-        return empty(title)
+        return _compact(empty(title), PAGE2_HEIGHT)
     rows = [
         ("Был инцидент", [("fn", "Пропущен (FN)"), ("tp", "Найден (TP)")], metrics["positives"]),
         ("Ложная тревога", [("tn", "Не выделена (TN)"), ("fp", "Выделена зря (FP)")],
@@ -203,21 +228,23 @@ def confusion(metrics: dict, threshold: float) -> go.Figure:
                 type="rect", x0=column - 0.49, x1=column + 0.49, y0=row - 0.48, y1=row + 0.48,
                 fillcolor=fills[key], line=dict(color=RED if key == "fn" else "#ffffff",
                                                 width=3 if key == "fn" else 1))
-            for text, offset, size in [(name, 34, 15), (f"<b>{num(metrics[key])}</b>", 0, 26),
-                                       (f"{pct(share)} строки", -34, 14)]:
+            for text, offset, size in [(name, 28, 13), (f"<b>{num(metrics[key])}</b>", 0, 24),
+                                       (f"{pct(share)} строки" if total else "—", -28, 12)]:
                 figure.add_annotation(x=column, y=row, yshift=offset, text=text,
                                       showarrow=False, font=dict(size=size))
     figure.update_xaxes(range=[-0.5, 1.5], tickvals=[0, 1], ticktext=columns, side="top",
                         showgrid=False, zeroline=False)
     figure.update_yaxes(range=[1.5, -0.5], tickvals=[0, 1], showgrid=False, zeroline=False,
                         ticktext=[f"{r[0]}<br>(n={num(r[2])})" for r in rows])
-    return _layout(figure, title, margin=dict(l=10, r=20, t=90, b=20))
+    figure = _compact(_layout(figure, title), PAGE2_HEIGHT)
+    figure.update_layout(margin=dict(t=62))  # room for the column names under the title
+    return figure
 
 
 def gains(curve: pd.DataFrame) -> go.Figure:
-    title = "Помогает ли очередь по оценке модели найти инциденты раньше?"
+    title = "Помогает ли очередь по оценке модели?"
     if curve.empty:
-        return empty(title)
+        return _compact(empty(title), PAGE2_HEIGHT)
     figure = go.Figure()
     figure.add_scatter(x=[0, 100], y=[0, 100], mode="lines", name="Случайный порядок",
                        line=dict(color=MUTED, dash="dash", width=2), hoverinfo="skip")
@@ -232,16 +259,16 @@ def gains(curve: pd.DataFrame) -> go.Figure:
         marker=dict(size=10, color=BLUE, line=dict(color="#ffffff", width=2)),
         text=[f"{m} % → {v:.0f} %" for m, v in zip(marks, found)], textposition="bottom right",
         hovertemplate="%{text}<extra></extra>")
-    figure.update_xaxes(title="Просмотренная часть размеченной очереди, %", range=[0, 101])
-    figure.update_yaxes(title="Найдено реальных инцидентов, %", range=[0, 103])
-    return _layout(figure, title)
+    figure.update_xaxes(title="Просмотрено размеченной очереди, %", range=[0, 101])
+    figure.update_yaxes(title="Найдено инцидентов, %", range=[0, 103])
+    return _compact(_layout(figure, title), PAGE2_HEIGHT, legend=True)
 
 
 def category_misses(table: pd.DataFrame, label: str = "категориям IRP") -> go.Figure:
-    title = f"Где модель пропускает инциденты? FNR по {label} (n ≥ 20)"
+    title = f"Где пропуски? FNR по {label}, n ≥ 20"
     shown = table[table["enough"]]
     if shown.empty:
-        return empty(title)
+        return _compact(empty(title), PAGE2_HEIGHT)
     labels = [f"{pct(r)}  ({num(f)} из {num(p)})" for r, f, p in
               zip(shown["fnr"], shown["fn"], shown["positives"])]
     figure = go.Figure(go.Bar(
@@ -260,18 +287,18 @@ def category_misses(table: pd.DataFrame, label: str = "категориям IRP"
         figure.add_annotation(y=name, x=float(high) * 100, text=label, showarrow=False,
                               xanchor="left", xshift=8)
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="Доля пропущенных инцидентов, % (усы: 95 % интервал)",
-                        range=[0, 140], tickvals=[0, 25, 50, 75, 100])
-    return _layout(figure, title, showlegend=False)
+    figure.update_xaxes(title="Пропущено, % (усы: 95 % интервал)",
+                        range=[0, 150], tickvals=[0, 25, 50, 75, 100])
+    return _compact(_layout(figure, title, showlegend=False), PAGE2_HEIGHT)
 
 
 def threshold_tradeoff(curve: pd.DataFrame, current: float, default: float) -> go.Figure:
-    title = "Что меняет порог: риск пропуска против объёма очереди"
+    title = "Что меняет порог?"
     if curve.empty or curve["prioritized_share"].isna().all():
-        return empty(title)
+        return _compact(empty(title), PAGE2_HEIGHT)
     figure = go.Figure()
-    for column, name, color in [("fnr", "Пропущено инцидентов (FNR)", RED),
-                                ("prioritized_share", "Доля карточек в приоритетной очереди", BLUE)]:
+    for column, name, color in [("fnr", "Пропущено (FNR)", RED),
+                                ("prioritized_share", "Доля карточек в очереди", BLUE)]:
         if curve[column].isna().all():  # no incidents: the miss rate is undefined
             continue
         figure.add_scatter(
@@ -285,14 +312,14 @@ def threshold_tradeoff(curve: pd.DataFrame, current: float, default: float) -> g
                      annotation_position="bottom right")
     figure.update_xaxes(title="Порог оценки инцидента", range=[0, 1])
     figure.update_yaxes(title="%", range=[0, 103])
-    return _layout(figure, title, hovermode="x unified", showlegend=True)
+    return _compact(_layout(figure, title, hovermode="x unified", showlegend=True), PAGE2_HEIGHT, legend=True)
 
 
 def error_cost(curve: pd.DataFrame, best: pd.Series, current: float, default: float,
                cost_ratio: float) -> go.Figure:
-    title = f"Какой порог дешевле, если пропуск = {num(cost_ratio)} ложных тревог?"
-    if curve.empty or curve["fnr"].isna().all():
-        return empty(title)
+    title = "Какой порог дешевле?"
+    if best is None or curve.empty or curve["fnr"].isna().all():
+        return _compact(empty(title), COST_HEIGHT)
     figure = go.Figure()
     figure.add_scatter(
         x=curve["threshold"].tolist(), y=curve["cost"].tolist(), mode="lines", showlegend=False,
@@ -311,16 +338,16 @@ def error_cost(curve: pd.DataFrame, best: pd.Series, current: float, default: fl
                      annotation_text=f"выбранный {num(current, 2)}",
                      annotation_position="top right")
     figure.update_xaxes(title="Порог оценки инцидента", range=[0, 1])
-    figure.update_yaxes(title="Стоимость ошибок, в «ложных тревогах»", rangemode="tozero")
-    return _layout(figure, title)
+    figure.update_yaxes(title="Стоимость ошибок", rangemode="tozero")
+    return _compact(_layout(figure, title), COST_HEIGHT)
 
 
 # ------------------------------------------------------------------ task 3
 
 def waterfall(steps: pd.DataFrame, row: pd.Series, values: dict[str, str]) -> go.Figure:
-    title = f"Почему модель так решила? Карточка {int(row['EntityId'])}, вклады в лог-шансы"
-    base_label, final_label = "Базовое значение модели", "Итог по карточке"
-    labels = [_shorten(f, 40) for f in steps["feature"]]
+    title = f"Почему такое решение? Карточка {int(row['EntityId'])}"
+    base_label, final_label = "Базовое значение", "Итог"
+    labels = [_shorten(f, 26) for f in steps["feature"]]
     figure = go.Figure()
     figure.add_bar(
         y=labels, x=steps["value"].tolist(), base=steps["start"].tolist(), orientation="h",
@@ -337,44 +364,43 @@ def waterfall(steps: pd.DataFrame, row: pd.Series, values: dict[str, str]) -> go
             marker=dict(symbol="diamond", size=12, color=INK),
             text=[f"{value:.2f}".replace(".", ",")], textposition="middle right",
             hovertemplate=f"{label}: {value:.6f}<extra></extra>")
-    for name, color in [("Повышает оценку инцидента", VIOLET), ("Понижает оценку", AQUA)]:
+    for name, color in [("Повышает оценку", VIOLET), ("Понижает оценку", AQUA)]:
         figure.add_bar(y=[None], x=[None], name=name, marker=dict(color=color), orientation="h")
     cut = task3.logit(task3.THRESHOLD)
     figure.add_vline(x=cut, line=dict(color=RED, dash="dash", width=2),
-                     annotation_text=f"порог {num(task3.THRESHOLD, 4)}", annotation_position="top")
+                     annotation_text=f"порог {num(task3.THRESHOLD, 4)}", annotation_position="bottom left")
     figure.update_yaxes(categoryorder="array",
                         categoryarray=[final_label, *labels[::-1], base_label])
     low = min(steps["start"].min(), steps["end"].min(), row["base"], cut)
     high = max(steps["start"].max(), steps["end"].max(), cut)
-    figure.update_xaxes(title="Лог-шансы инцидента (правее = ближе к инциденту)",
-                        range=[low - 0.8, high + 1.2])
-    return _layout(figure, title, 520, barmode="overlay",
-                   margin=dict(l=10, r=20, t=80, b=40))
+    figure.update_xaxes(title="Лог-шансы (правее = ближе к инциденту)",
+                        range=[low - 1.5, high + 0.6])
+    return _compact(_layout(figure, title, barmode="overlay"), PAGE3_HEIGHT, legend=True)
 
 
-def importance(team: pd.Series, everyone: pd.Series | None, top: int = 10) -> go.Figure:
-    title = "Какие признаки сильнее всего влияют на решения? Среднее |SHAP|"
+def importance(team: pd.Series, everyone: pd.Series | None, top: int = 5) -> go.Figure:
+    title = "Что влияет сильнее? Среднее |SHAP|"
     names = list(team.head(top).index)
-    labels = [_shorten(n, 40) for n in names]
+    labels = [_shorten(n, 26) for n in names]
     figure = go.Figure()
-    figure.add_bar(y=labels, x=team[names].tolist(), orientation="h", name="Команда 9 (8 карточек)",
+    figure.add_bar(y=labels, x=team[names].tolist(), orientation="h", name="Команда 9 (8)",
                    marker=dict(color=BLUE),
                    hovertemplate="%{y}<br>Команда 9: %{x:.3f}<extra></extra>")
     if everyone is not None:
         figure.add_bar(y=labels, x=everyone[names].tolist(), orientation="h",
-                       name="Вся практика (320 карточек)", marker=dict(color=YELLOW),
+                       name="Все 320 карточек", marker=dict(color=YELLOW),
                        hovertemplate="%{y}<br>Все 320: %{x:.3f}<extra></extra>")
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="Средняя величина вклада, лог-шансы")
-    return _layout(figure, title, 460, barmode="group", showlegend=True)
+    figure.update_xaxes(title="Средний вклад по модулю, лог-шансы")
+    return _compact(_layout(figure, title, barmode="group", showlegend=True), PAGE3_HEIGHT, legend=True)
 
 
 def signed_groups(means: pd.DataFrame, counts: pd.Series, cards: pd.DataFrame,
                   features: list[str]) -> go.Figure:
-    title = "Чем отличаются верные и ошибочные решения? Средний SHAP со знаком"
+    title = "Чем отличаются ошибки? SHAP со знаком"
     if not counts.sum():
-        return empty(title, 480)
-    labels = [_shorten(f, 40) for f in features]
+        return _compact(empty(title), PAGE3_HEIGHT)
+    labels = [_shorten(f, 22) for f in features]
     figure = go.Figure()
     for outcome in task3.OUTCOMES:
         if not counts[outcome]:
@@ -390,6 +416,7 @@ def signed_groups(means: pd.DataFrame, counts: pd.Series, cards: pd.DataFrame,
             marker=dict(color=OUTCOME_COLORS[outcome]), customdata=per_card,
             hovertemplate=f"%{{y}}<br>{outcome}, среднее: %{{x:+.2f}}<br>%{{customdata}}<extra></extra>")
     figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(title="← к легитимному | лог-шансы | к инциденту →", zeroline=True,
+    figure.update_xaxes(title="← к легитимному | к инциденту →", zeroline=True,
                         zerolinewidth=2, zerolinecolor=INK)
-    return _layout(figure, title, 520, barmode="group", bargroupgap=0.05, showlegend=True)
+    return _compact(_layout(figure, title, barmode="group", bargroupgap=0.05, showlegend=True),
+                    PAGE3_HEIGHT, legend=True)
