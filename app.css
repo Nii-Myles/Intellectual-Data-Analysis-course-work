@@ -86,3 +86,8 @@ html, body {
     font-size: 0.75rem;
     margin-bottom: 2px;
 }
+/* Hide analytical summaries and limitations */
+.headline,
+.limit {
+    display: none !important;
+}
